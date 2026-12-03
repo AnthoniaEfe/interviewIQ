@@ -10,14 +10,16 @@ Holdout-30 pairs, two conditions each: **T** (treatment) and **B1**
 same pair. Automatic metrics, when the 150-pair run exists, cover all 150
 pairs. This human study does not.
 
-The rubric pilot uses about five **primary-30** pairs, not holdout-30.
+The rubric pilot uses **five** **primary-30** pairs (not holdout-30), rated by
+**six** raters (5 pairs each, same set). Do not assign all thirty primary pairs
+to a single rater.
 
 ## Raters
 
-At least three raters, ideally at least one with HR or interviewing experience.
-Raters are separate from the gold-set annotators. The store keeps a rater id
-only. Optional background is yes/no HR or interviewing experience and years.
-No names are stored.
+Pilot: six raters (R1–R6). Main: at least three raters, ideally at least one
+with HR or interviewing experience. Raters are separate from the gold-set
+annotators. The store keeps a rater id only. Optional background is yes/no HR
+or interviewing experience and years. No names are stored.
 
 ## Rubric
 

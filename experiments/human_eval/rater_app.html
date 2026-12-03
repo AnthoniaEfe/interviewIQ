@@ -134,6 +134,15 @@
         <span id="saveMsg" class="muted"></span>
       </div>
     </div>
+    <div class="panel" id="downloadPanel" hidden>
+      <p class="progress" style="margin-top:0">All items complete</p>
+      <p class="muted">Download a copy of your scores (CSV — one row per item). This is your blinded ratings only; it does not reveal which set is which method.</p>
+      <div class="row">
+        <button type="button" id="downloadCsvBtn">Download results (CSV)</button>
+        <button class="secondary" type="button" id="downloadJsonBtn">Download JSON</button>
+        <span id="downloadMsg" class="muted"></span>
+      </div>
+    </div>
   </main>
   <footer class="muted">Use a <strong>rater token</strong> from the study owner — not an OpenAI API key. Rubric: docs/human_eval_rubric.md.</footer>
   <script>
@@ -212,7 +221,50 @@
       $("preference").value = (entry.draft && entry.draft.preference) || "";
       $("comment").value = (entry.draft && entry.draft.comment) || "";
       $("saveMsg").textContent = "";
+      const done = session.n_items > 0 && session.n_complete >= session.n_items;
+      $("downloadPanel").hidden = !done;
+      $("downloadMsg").textContent = "";
       openedAt = Date.now();
+    }
+
+    async function downloadResults(format) {
+      showError("");
+      $("downloadMsg").textContent = "Preparing…";
+      try {
+        if (!session || session.n_complete < session.n_items) {
+          throw new Error("finish all items before downloading");
+        }
+        const mode = $("mode").value;
+        const token = $("token").value.trim();
+        const base = apiBase();
+        const url =
+          `${base}/api/v1/human-eval/my-results?token=${encodeURIComponent(token)}` +
+          `&mode=${encodeURIComponent(mode)}&format=${encodeURIComponent(format)}`;
+        const res = await fetch(url);
+        if (!res.ok) {
+          let detail = await res.text();
+          try {
+            const parsed = JSON.parse(detail);
+            detail = typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail || parsed);
+          } catch { /* keep text */ }
+          throw new Error(detail || res.statusText);
+        }
+        const blob = await res.blob();
+        const disp = res.headers.get("Content-Disposition") || "";
+        const match = /filename="([^"]+)"/.exec(disp);
+        const fallback = `human_eval_${mode}_${session.rater_id}_results.${format}`;
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = match ? match[1] : fallback;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(a.href);
+        $("downloadMsg").textContent = `Downloaded ${format.toUpperCase()}.`;
+      } catch (err) {
+        showError(String(err.message || err));
+        $("downloadMsg").textContent = "";
+      }
     }
 
     async function loadSession() {
@@ -270,6 +322,8 @@
 
     $("loadBtn").addEventListener("click", loadSession);
     $("saveBtn").addEventListener("click", save);
+    $("downloadCsvBtn").addEventListener("click", () => downloadResults("csv"));
+    $("downloadJsonBtn").addEventListener("click", () => downloadResults("json"));
     $("prevBtn").addEventListener("click", () => {
       if (!session) return;
       index = (index - 1 + session.items.length) % session.items.length;

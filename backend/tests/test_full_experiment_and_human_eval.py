@@ -257,6 +257,52 @@ def test_human_eval_api_roundtrip(tmp_path, monkeypatch):
     progress = client.get("/api/v1/human-eval/progress", params={"token": token, "mode": "main"})
     assert progress.json()["n_complete"] == 1
     assert progress.json()["resume_item_id"] != item_id
+    incomplete = client.get(
+        "/api/v1/human-eval/my-results",
+        params={"token": token, "mode": "main", "format": "csv"},
+    )
+    assert incomplete.status_code == 409
+    for entry in body["items"]:
+        iid = entry["item"]["item_id"]
+        if iid == item_id:
+            continue
+        fill = {
+            "item_id": iid,
+            "relevance_x": 3,
+            "coverage_x": 3,
+            "non_redundancy_x": 3,
+            "relevance_y": 3,
+            "coverage_y": 3,
+            "non_redundancy_y": 3,
+            "preference": "no_preference",
+            "comment": "",
+            "elapsed_ms": 10,
+        }
+        assert (
+            client.post(
+                "/api/v1/human-eval/ratings",
+                params={"token": token, "mode": "main"},
+                json=fill,
+            ).status_code
+            == 200
+        )
+    csv_resp = client.get(
+        "/api/v1/human-eval/my-results",
+        params={"token": token, "mode": "main", "format": "csv"},
+    )
+    assert csv_resp.status_code == 200
+    assert "text/csv" in csv_resp.headers["content-type"]
+    assert "item_id" in csv_resp.text.splitlines()[0]
+    assert csv_resp.text.count("\n") >= 5
+    json_resp = client.get(
+        "/api/v1/human-eval/my-results",
+        params={"token": token, "mode": "main", "format": "json"},
+    )
+    assert json_resp.status_code == 200
+    payload = json_resp.json()
+    assert payload["rater_id"] == "R1"
+    assert len(payload["ratings"]) == 4
+    assert "condition" not in json.dumps(payload)
 
 
 def test_analysis_refuses_incomplete_and_non_main():

@@ -22,7 +22,7 @@ from app.services.human_eval.study import build_blinded_study  # noqa: E402
 FULL = ROOT / "experiments/human_eval/inputs/primary30_Tprime_vs_B1.json"
 PILOT_INPUTS = ROOT / "experiments/human_eval/inputs/pilot5_Tprime_vs_B1.json"
 PILOT_SEED = 20261126
-RATERS = ["R1", "R2", "R3"]
+RATERS = ["R1", "R2", "R3", "R4", "R5", "R6"]
 N_PILOT = 5
 
 
@@ -67,7 +67,9 @@ def main() -> int:
         "protocol": "docs/human_eval_protocol.md",
         "addendum": "docs/human_eval_tprime_addendum.md",
         "note": (
-            "Rubric pilot only. Ratings must come from human raters. "
+            "Rubric pilot only: 5 pairs × 6 raters. Ratings must come from human raters. "
+            "Re-running this script rebuilds blinding and invalidates prior ratings — "
+            "prefer extending assignments in place when raters are already live. "
             "Pilot store is excluded from main analysis."
         ),
     }

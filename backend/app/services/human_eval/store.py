@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 import secrets
 from datetime import datetime, timezone
@@ -268,3 +270,63 @@ class JsonlRatingStore:
             for item_id in assignment.get("item_order") or []
         }
         return [row for row in rows if (row.get("rater_id"), row.get("item_id")) in assigned]
+
+    def rater_results(self, mode: str, token: str) -> dict[str, Any]:
+        """Latest ratings for the authenticated rater only (blinded fields)."""
+        view = self.session(mode, token)
+        if view["n_items"] <= 0 or view["n_complete"] < view["n_items"]:
+            raise ValueError(
+                f"finish all items before download ({view['n_complete']}/{view['n_items']} complete)"
+            )
+        rows: list[dict[str, Any]] = []
+        for entry in view["items"]:
+            draft = entry.get("draft") or {}
+            rows.append(
+                {
+                    "mode": mode,
+                    "rater_id": view["rater_id"],
+                    "item_id": entry["item"]["item_id"],
+                    "relevance_x": draft.get("relevance_x"),
+                    "coverage_x": draft.get("coverage_x"),
+                    "non_redundancy_x": draft.get("non_redundancy_x"),
+                    "relevance_y": draft.get("relevance_y"),
+                    "coverage_y": draft.get("coverage_y"),
+                    "non_redundancy_y": draft.get("non_redundancy_y"),
+                    "preference": draft.get("preference"),
+                    "comment": draft.get("comment") or "",
+                    "elapsed_ms": draft.get("elapsed_ms"),
+                    "saved_at": draft.get("saved_at"),
+                }
+            )
+        return {
+            "mode": mode,
+            "rater_id": view["rater_id"],
+            "n_items": view["n_items"],
+            "n_complete": view["n_complete"],
+            "completion": view["completion"],
+            "ratings": rows,
+        }
+
+    @staticmethod
+    def ratings_to_csv(rows: list[dict[str, Any]]) -> str:
+        fields = [
+            "mode",
+            "rater_id",
+            "item_id",
+            "relevance_x",
+            "coverage_x",
+            "non_redundancy_x",
+            "relevance_y",
+            "coverage_y",
+            "non_redundancy_y",
+            "preference",
+            "comment",
+            "elapsed_ms",
+            "saved_at",
+        ]
+        buf = io.StringIO()
+        writer = csv.DictWriter(buf, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: "" if row.get(key) is None else row.get(key) for key in fields})
+        return buf.getvalue()

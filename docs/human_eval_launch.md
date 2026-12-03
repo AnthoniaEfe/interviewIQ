@@ -1,8 +1,8 @@
 # Human evaluation launch status (T′ vs B1)
 
-**Date:** 2026-11-26  
+**Date:** 2026-12-03  
 **Treatment arm:** T′ (forward treatment). Baseline: B1.  
-**Stage:** Rubric pilot ready; **awaiting human raters**. No human ratings have been collected. Do not invent scores.
+**Stage:** Rubric pilot **live** — **5 pairs × 6 raters** (same pilot set). R1–R2 complete; R3–R6 open. Do not invent scores.
 
 ## Ready artifacts
 
@@ -20,31 +20,46 @@
 
 Pilot pairs: `rjf_03202_f43978101918`, `rjf_04668_066625dfe7d9`, `rjf_04729_4b4032772de3`, `rjf_05281_56dd66bfd7af`, `rjf_05855_1d0e27a3eacb`.
 
+## Design
+
+| Slot | Role | Status (2026-12-03) |
+| --- | --- | --- |
+| R1–R3 | Original pilot raters; same 5 blinded items | R1 & R2 **5/5 complete**; R3 open. Ratings kept. |
+| R4–R6 | Added later; same 5 items, new item orders | Tokens issued; **0/5** each. |
+
+Condition key / item payloads were **not** rebuilt (so R1–R2 scores still match `item-001`…`item-005`).
+
 ## Pre-launch smoke (done locally)
 
 1. API health 200 with `HUMAN_EVAL_DATA_DIR` + `HUMAN_EVAL_ADMIN_TOKEN` set.
-2. Pilot study loaded; three rater tokens issued for R1–R3.
+2. Pilot study loaded; tokens for R1–R6 (plaintext only under gitignored `experiments/human_eval/keys/`).
 3. Session payload has Set X / Set Y only (no condition fields).
 4. Demo mode accepts a smoke rating; demo export refused (422).
-5. Pilot export currently **0** ratings.
 
-## Access from your laptop (SSH remote)
+## Live access (2026-12-03)
 
-`192.168.0.2` is the **GPU host’s LAN** address. Your browser on a local machine cannot reach it unless you are on that same LAN. Use an SSH tunnel instead:
+FastAPI is bound on `0.0.0.0:8000` with `HUMAN_EVAL_DATA_DIR` + `HUMAN_EVAL_ADMIN_TOKEN`.
+
+Public UI for independent raters (localtunnel; keep uvicorn + tunnel processes alive):
+
+- **URL:** `https://light-papers-wait.loca.lt/rater`
+- First visit: localtunnel interstitial — enter host IP `213.173.105.20`, then Continue.
+- Mode: `pilot`. API base: leave blank. Token: personal rater token (not an OpenAI key).
+
+Fallback on the GPU host / SSH remote:
 
 ```bash
 # on your LOCAL machine (keep this session open)
 ssh -L 8000:127.0.0.1:8000 <user>@<gpu-host>
 ```
 
-Then open **http://127.0.0.1:8000/rater** in the local browser (not `192.168.0.2`).  
-API base: leave blank or `http://127.0.0.1:8000`. Mode: `pilot`. Token: a **rater token** (R1–R3), not an OpenAI key.
+Then open **http://127.0.0.1:8000/rater**.
 
 ## What you do next (humans required)
 
-1. Recruit ≥3 raters (kit: `experiments/human_eval/kit/`). Separate from gold-set annotators; ≥1 with HR/interviewing experience if possible.
-2. Send each rater: local-tunnel URL (or same-LAN URL), mode `pilot`, personal token, and `docs/human_eval_rubric.md`. Prefer `http://127.0.0.1:8000/rater` via SSH `-L` when the API runs on a remote GPU host.
-3. After all three finish the 5 pairs, export:
+1. Recruit **6** raters for the pilot (kit: `experiments/human_eval/kit/`). Separate from gold-set annotators; ≥1 with HR/interviewing experience if possible.
+2. Send each rater: the live UI URL above, mode `pilot`, **their** personal token from `keys/rater_access_pilot.md`, and `docs/human_eval_rubric.md`.
+3. After all six finish the 5 pairs, export:
 
 ```bash
 curl -sS "$API/api/v1/human-eval/admin/export?mode=pilot" \
@@ -53,7 +68,7 @@ curl -sS "$API/api/v1/human-eval/admin/export?mode=pilot" \
 ```
 
 4. Freeze rubric wording at most once from that pilot (`docs/human_eval_rubric.md` → status frozen). Record median `elapsed_ms`.
-5. Exploratory primary-30 study (still not confirmatory holdout) can reuse `primary30_Tprime_vs_B1.json` with `--mode` only after rubric freeze; label it exploratory in the report.
+5. Any later exploratory pass over primary-30 must keep **≤5 pairs per rater** (do not give one rater all 30); label it exploratory in the report.
 6. Confirmatory **main** study remains holdout-30 × {T′, B1} and still needs holdout T′ generation under the spend gate.
 
 ## Integrity

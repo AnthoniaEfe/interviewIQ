@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
+from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
 from app.services.human_eval.store import MODES, JsonlRatingStore
@@ -203,3 +205,39 @@ def progress(
         "completion": view["completion"],
         "resume_item_id": view["resume_item_id"],
     }
+
+
+@router.get("/my-results")
+def my_results(
+    request: Request,
+    token: str = Query(...),
+    mode: str = Query("main"),
+    format: str = Query("csv"),
+) -> Response:
+    """Rater self-export of their own completed ratings (CSV preferred; JSON optional)."""
+    mode = _mode(mode)
+    fmt = (format or "csv").strip().lower()
+    if fmt not in {"csv", "json"}:
+        raise HTTPException(status_code=422, detail="format must be csv or json")
+    try:
+        payload = get_store(request).rater_results(mode, token)
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    filename = f"human_eval_{mode}_{payload['rater_id']}_results"
+    if fmt == "json":
+        body = json.dumps(payload, indent=2) + "\n"
+        return Response(
+            content=body,
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="{filename}.json"'},
+        )
+    csv_text = JsonlRatingStore.ratings_to_csv(payload["ratings"])
+    return PlainTextResponse(
+        content=csv_text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'},
+    )

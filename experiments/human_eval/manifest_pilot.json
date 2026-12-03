@@ -1,7 +1,7 @@
 {
   "seed": 20261126,
   "n_items": 5,
-  "n_raters": 3,
+  "n_raters": 6,
   "n_t_on_x": 2,
   "condition_key_sha256": "97db93e863cbd6f17dee9fc5ea902ea6e58e55aa38f05d3c227596f2593a35d9",
   "mode": "pilot",
@@ -19,11 +19,14 @@
   "raters": [
     "R1",
     "R2",
-    "R3"
+    "R3",
+    "R4",
+    "R5",
+    "R6"
   ],
   "inputs": "experiments/human_eval/inputs/pilot5_Tprime_vs_B1.json",
   "rubric": "docs/human_eval_rubric.md",
   "protocol": "docs/human_eval_protocol.md",
   "addendum": "docs/human_eval_tprime_addendum.md",
-  "note": "Rubric pilot only. Ratings must come from human raters. Pilot store is excluded from main analysis."
+  "note": "Rubric pilot: 5 pairs \u00d7 6 raters (same pilot set). R1\u2013R3 ratings preserved when R4\u2013R6 were added 2026-12-03. Pilot store excluded from main analysis."
 }
