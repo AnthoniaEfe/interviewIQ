@@ -1,8 +1,8 @@
 # Human evaluation launch status (T′ vs B1)
 
-**Date:** 2026-12-03  
+**Date:** 2026-12-04  
 **Treatment arm:** T′ (forward treatment). Baseline: B1.  
-**Stage:** Rubric pilot **live** — **5 pairs × 6 raters** (same pilot set). R1–R2 complete; R3–R6 open. Do not invent scores.
+**Stage:** Rubric pilot **live** — **5 pairs × 6 raters** (same pilot set). R1, R2, R4 complete; R3, R5, R6 open. Do not invent scores.
 
 ## Ready artifacts
 
@@ -22,10 +22,10 @@ Pilot pairs: `rjf_03202_f43978101918`, `rjf_04668_066625dfe7d9`, `rjf_04729_4b40
 
 ## Design
 
-| Slot | Role | Status (2026-12-03) |
+| Slot | Role | Status (2026-12-04) |
 | --- | --- | --- |
-| R1–R3 | Original pilot raters; same 5 blinded items | R1 & R2 **5/5 complete**; R3 open. Ratings kept. |
-| R4–R6 | Added later; same 5 items, new item orders | Tokens issued; **0/5** each. |
+| R1–R3 | Original pilot raters; same 5 blinded items | R1 & R2 **5/5 complete**; R3 open. Ratings kept (re-imported from CSV after pod restart). |
+| R4–R6 | Added later; same 5 items, new item orders | R4 **5/5 complete** (re-imported); R5 & R6 **0/5**. |
 
 Condition key / item payloads were **not** rebuilt (so R1–R2 scores still match `item-001`…`item-005`).
 
@@ -36,15 +36,15 @@ Condition key / item payloads were **not** rebuilt (so R1–R2 scores still matc
 3. Session payload has Set X / Set Y only (no condition fields).
 4. Demo mode accepts a smoke rating; demo export refused (422).
 
-## Live access (2026-12-03)
+## Live access (2026-12-04)
 
 FastAPI is bound on `0.0.0.0:8000` with `HUMAN_EVAL_DATA_DIR` + `HUMAN_EVAL_ADMIN_TOKEN`.
 
-Public UI for independent raters (localtunnel; keep uvicorn + tunnel processes alive):
+Public UI for independent raters (Cloudflare quick tunnel; keep uvicorn + tunnel processes alive):
 
-- **URL:** `https://light-papers-wait.loca.lt/rater`
-- First visit: localtunnel interstitial — enter host IP `213.173.105.20`, then Continue.
+- **URL:** `https://drums-democratic-guitar-indicators.trycloudflare.com/rater`
 - Mode: `pilot`. API base: leave blank. Token: personal rater token (not an OpenAI key).
+- Tokens: gitignored `experiments/human_eval/keys/rater_access_pilot.md` (re-issued 2026-12-04 after pod restart).
 
 Fallback on the GPU host / SSH remote:
 

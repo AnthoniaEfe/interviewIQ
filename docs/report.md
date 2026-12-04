@@ -1,6 +1,6 @@
 # InterviewIQ — Full-Tree Analysis Report
 
-**Date:** 2026-12-03  
+**Date:** 2026-12-04  
 **Repository:** `interviewIQ` (branch `main`, HEAD `416d257`)  
 **Thesis goal:** Hybrid Profile-Gap Analysis Framework for Personalized and Competency-Balanced LLM Interview Question Generation  
 **Primary dataset:** [`cnamuangtoun/resume-job-description-fit`](https://huggingface.co/datasets/cnamuangtoun/resume-job-description-fit)
@@ -19,7 +19,7 @@ The **thesis claim is not yet fully supported**. Independent checks:
 2. InterviewIQ treatment **T does not beat** the profile-aware baseline **B1** on coverage, and **loses** to plain MMR **B2** on coverage and diversity.
 3. **Human gold-set (rounds 1–2) stays historical and negative on the IAA gate.** Main human QWK −0.033 [−0.317, 0.254] → G1 **not interpreted** for human validation (`docs/gold_set_report.md`).
 4. **Round 3 worked-rule re-labelling (same pack, LLM dual-coders P1/P2) cleared the IAA gate and supported G1 under the frozen rules** — IAA QWK 0.842 [0.712, 0.935]; system QWK 0.624 [0.444, 0.751]; Spearman 0.752 [0.579, 0.849]; G2 separates; G4 no-adopt. This is **exploratory** and does **not** replace human round 1–2 unless humans replicate. Details: `docs/gold_set_round3.md`, `docs/gold_set_round3_report.md`.
-5. **Human-eval rubric pilot is live as 5 pairs × 6 raters** (same pilot set). R1–R2 complete; R3–R6 open. R4–R6 were added without rebuilding blinding so R1–R2 scores remain valid (`docs/human_eval_launch.md`).
+5. **Human-eval rubric pilot is live as 5 pairs × 6 raters** (same pilot set). R1, R2, R4 complete; R3, R5, R6 open. Public UI: Cloudflare tunnel → `/rater` (`docs/human_eval_launch.md`). Tokens re-issued 2026-12-04 after pod restart; completed ratings re-imported from CSV exports.
 
 The frozen scale rule therefore returned **DIAGNOSE**, not SCALE. The 150-pair confirmatory run was correctly **not started** ($0). Spending more Terra tokens on historical T will not salvage the claim. **T′ is adopted as the forward treatment** (`docs/selector_tprime_adoption.md`; default `--selection tprime`; materialized sets in `experiments/results/selector_tprime_replay/treatment/`; human-eval inputs `experiments/human_eval/inputs/primary30_Tprime_vs_B1.json`). The remaining path that can still advance the title is **question-level human evaluation of T′ vs B1**. Gap-matrix *human* validation remains negative (rounds 1–2); round 3 only shows rule-consistent LLM dual-coding can clear G1 gates on the same pack.
 
@@ -449,7 +449,7 @@ Ranked by how much they can sink the thesis if ignored.
 | Done | T′ replay on stored pools | $0 | Exploratory success rule met |
 | Done | Adopt T′ as forward treatment + materialize + human-eval inputs | $0 | `docs/selector_tprime_adoption.md` |
 | Done | Rubric pilot study build + API smoke + rater UI | $0 | `docs/human_eval_launch.md` |
-| Live | Pilot 5×6 raters + public `/rater` | $0 | R1–R2 done; R3–R6 open; tokens under gitignored `experiments/human_eval/keys/` |
+| Live | Pilot 5×6 raters + public `/rater` | $0 | R1/R2/R4 done; R3/R5/R6 open; URL in `docs/human_eval_launch.md`; tokens under gitignored `experiments/human_eval/keys/` |
 | Now | Recruit ≥3 raters; complete 5-pair pilot | Rater time | Pilot export; freeze rubric |
 | Next | Exploratory primary-30 human study (T′ vs B1) if rubric freezes | Rater time | Human DV on relevance / coverage / non-redundancy / preference |
 | Gate | Paid holdout T′/B1 generation | Terra | **Only if** humans prefer T′ or show material gains; else stop spend |
