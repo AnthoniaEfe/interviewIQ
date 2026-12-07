@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>InterviewIQ offline rating — __RATER_ID__</title>
+  <style>
+    :root {
+      --bg: #f7f5f1;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #d6d3d1;
+      --card: #fff;
+      --accent: #0f766e;
+      --warn: #9a3412;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 16px/1.45 "Source Sans 3", "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    header, main, footer { max-width: 980px; margin: 0 auto; padding: 1rem 1.25rem; }
+    header { border-bottom: 1px solid var(--line); }
+    h1 { font-size: 1.35rem; margin: 0 0 0.35rem; font-weight: 600; }
+    .muted { color: var(--muted); }
+    .row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; margin: 0.75rem 0; }
+    label { display: grid; gap: 0.25rem; font-size: 0.9rem; }
+    input, select, button, textarea {
+      font: inherit;
+      padding: 0.45rem 0.6rem;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fff;
+    }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+      cursor: pointer;
+    }
+    button.secondary { background: #fff; color: var(--ink); }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 1rem;
+      margin: 1rem 0;
+    }
+    .grid2 { display: grid; gap: 1rem; }
+    @media (min-width: 860px) { .grid2 { grid-template-columns: 1fr 1fr; } }
+    .set h2 { margin-top: 0; font-size: 1.05rem; }
+    .q { margin: 0.4rem 0; padding: 0.55rem 0.65rem; background: #fafaf9; border-left: 3px solid var(--accent); }
+    .scores { display: grid; gap: 0.5rem; }
+    .score-row { display: flex; gap: 0.5rem; align-items: center; justify-content: space-between; }
+    .score-row select { min-width: 4.5rem; }
+    .progress { font-weight: 600; }
+    .error { color: var(--warn); white-space: pre-wrap; }
+    details.cvjd { margin-top: 0.75rem; }
+    pre {
+      white-space: pre-wrap;
+      word-break: break-word;
+      background: #fafaf9;
+      border: 1px solid var(--line);
+      padding: 0.75rem;
+      max-height: 220px;
+      overflow: auto;
+      font-size: 0.85rem;
+    }
+    .nav { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Interview question rating (offline)</h1>
+    <p class="muted">Blinded sets only. Score with the study rubric. Do not guess which method is which. Do not use AI assistance. Works without a network — keep this file open in your browser.</p>
+    <div class="row">
+      <label>Rater
+        <input id="raterId" size="8" readonly />
+      </label>
+      <label>Mode
+        <input id="mode" size="10" readonly />
+      </label>
+      <button id="startBtn" type="button">Start / resume</button>
+    </div>
+    <p id="status" class="muted"></p>
+    <p id="error" class="error" hidden></p>
+  </header>
+  <main id="main" hidden>
+    <div class="panel">
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <div class="progress" id="progress"></div>
+          <div class="muted" id="itemMeta"></div>
+        </div>
+        <div class="nav">
+          <button class="secondary" type="button" id="prevBtn">Previous</button>
+          <button class="secondary" type="button" id="nextBtn">Next unfinished</button>
+        </div>
+      </div>
+      <h2 style="margin-bottom:0.35rem">Job</h2>
+      <p id="jobSummary"></p>
+      <details class="cvjd"><summary>Full job text</summary><pre id="jobText"></pre></details>
+      <h2 style="margin:1rem 0 0.35rem">Candidate</h2>
+      <p id="candSummary"></p>
+      <details class="cvjd"><summary>Full CV text</summary><pre id="candText"></pre></details>
+    </div>
+    <div class="grid2">
+      <section class="panel set" id="setX"></section>
+      <section class="panel set" id="setY"></section>
+    </div>
+    <div class="panel">
+      <label>Preference
+        <select id="preference">
+          <option value="">—</option>
+          <option value="X">Set X</option>
+          <option value="Y">Set Y</option>
+          <option value="no_preference">No preference</option>
+        </select>
+      </label>
+      <label style="margin-top:0.75rem;display:grid">Optional comment
+        <textarea id="comment" rows="2"></textarea>
+      </label>
+      <div class="row">
+        <button type="button" id="saveBtn">Save rating</button>
+        <span id="saveMsg" class="muted"></span>
+      </div>
+    </div>
+    <div class="panel" id="downloadPanel" hidden>
+      <p class="progress" style="margin-top:0">All items complete</p>
+      <p class="muted">Download a copy of your scores (CSV — one row per item). This is your blinded ratings only; it does not reveal which set is which method. Return the CSV to the study owner.</p>
+      <div class="row">
+        <button type="button" id="downloadCsvBtn">Download results (CSV)</button>
+        <button class="secondary" type="button" id="downloadJsonBtn">Download JSON</button>
+        <span id="downloadMsg" class="muted"></span>
+      </div>
+    </div>
+  </main>
+  <footer class="muted">Offline pack — no API. Rubric: docs/human_eval_rubric.md. Cap: __N_ITEMS__ items.</footer>
+  <script id="study-data" type="application/json">__STUDY_JSON__</script>
+  <script>
+  (() => {
+    const $ = (id) => document.getElementById(id);
+    const criteria = ["relevance", "coverage", "non_redundancy"];
+    const pack = JSON.parse($("study-data").textContent);
+    const storageKey = `interviewiq_offline_${pack.study_id}_${pack.rater_id}`;
+    let index = 0;
+    let openedAt = Date.now();
+    let drafts = {};
+
+    $("raterId").value = pack.rater_id;
+    $("mode").value = pack.mode;
+
+    function loadDrafts() {
+      try {
+        drafts = JSON.parse(localStorage.getItem(storageKey) || "{}") || {};
+      } catch {
+        drafts = {};
+      }
+    }
+
+    function persist() {
+      localStorage.setItem(storageKey, JSON.stringify(drafts));
+    }
+
+    function isComplete(row) {
+      if (!row) return false;
+      for (const side of ["x", "y"]) {
+        for (const c of criteria) {
+          const v = row[`${c}_${side}`];
+          if (!Number.isInteger(v) || v < 1 || v > 5) return false;
+        }
+      }
+      return row.preference === "X" || row.preference === "Y" || row.preference === "no_preference";
+    }
+
+    function nComplete() {
+      return pack.items.filter((item) => isComplete(drafts[item.item_id])).length;
+    }
+
+    function firstOpenId() {
+      for (const item of pack.items) {
+        if (!isComplete(drafts[item.item_id])) return item.item_id;
+      }
+      return null;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[ch]));
+    }
+
+    function scoreSelect(name, value) {
+      const opts = [1,2,3,4,5].map(v => `<option value="${v}" ${Number(value)===v?"selected":""}>${v}</option>`).join("");
+      return `<select data-field="${name}"><option value="">—</option>${opts}</select>`;
+    }
+
+    function renderSet(el, title, questions, side, draft) {
+      const qs = (questions || []).map((q, i) => `<div class="q"><strong>Q${i+1}.</strong> ${escapeHtml(q)}</div>`).join("");
+      const scores = criteria.map(c => {
+        const key = `${c}_${side}`;
+        const label = c.replace("_", "-");
+        return `<div class="score-row"><span>${label}</span>${scoreSelect(key, draft && draft[key])}</div>`;
+      }).join("");
+      el.innerHTML = `<h2>${title}</h2>${qs}<div class="scores">${scores}</div>`;
+    }
+
+    function showError(msg) {
+      const el = $("error");
+      if (!msg) { el.hidden = true; el.textContent = ""; return; }
+      el.hidden = false;
+      el.textContent = msg;
+    }
+
+    function currentItem() {
+      return pack.items[index];
+    }
+
+    function render() {
+      const item = currentItem();
+      const draft = drafts[item.item_id] || {};
+      const doneCount = nComplete();
+      $("main").hidden = false;
+      $("progress").textContent = `${doneCount} / ${pack.items.length} complete · rater ${pack.rater_id}`;
+      $("itemMeta").textContent = `${item.item_id}${isComplete(draft) ? " (complete)" : ""}`;
+      $("jobSummary").textContent = item.job_summary || "";
+      $("candSummary").textContent = item.candidate_summary || "";
+      $("jobText").textContent = item.job_text || "";
+      $("candText").textContent = item.candidate_text || "";
+      renderSet($("setX"), "Set X", item.set_x, "x", draft);
+      renderSet($("setY"), "Set Y", item.set_y, "y", draft);
+      $("preference").value = draft.preference || "";
+      $("comment").value = draft.comment || "";
+      $("saveMsg").textContent = "";
+      $("downloadPanel").hidden = !(pack.items.length > 0 && doneCount >= pack.items.length);
+      $("downloadMsg").textContent = "";
+      openedAt = Date.now();
+    }
+
+    function start() {
+      showError("");
+      loadDrafts();
+      const openId = firstOpenId();
+      index = 0;
+      if (openId) {
+        const idx = pack.items.findIndex((item) => item.item_id === openId);
+        if (idx >= 0) index = idx;
+      }
+      $("status").textContent = `Offline pack · ${pack.mode} · ${pack.items.length} items · storage ${storageKey}`;
+      render();
+    }
+
+    function save() {
+      showError("");
+      const item = currentItem();
+      const row = {
+        item_id: item.item_id,
+        preference: $("preference").value || null,
+        comment: $("comment").value || "",
+        elapsed_ms: Math.max(0, Date.now() - openedAt),
+        saved_at: new Date().toISOString(),
+        mode: pack.mode,
+        rater_id: pack.rater_id,
+      };
+      document.querySelectorAll("select[data-field]").forEach((sel) => {
+        const v = sel.value;
+        row[sel.dataset.field] = v === "" ? null : Number(v);
+      });
+      drafts[item.item_id] = row;
+      persist();
+      render();
+      $("saveMsg").textContent = isComplete(row) ? "Saved locally (complete)." : "Saved locally (incomplete).";
+    }
+
+    function ratingRows() {
+      return pack.items.map((item) => {
+        const row = drafts[item.item_id] || {};
+        return {
+          mode: pack.mode,
+          rater_id: pack.rater_id,
+          item_id: item.item_id,
+          relevance_x: row.relevance_x ?? "",
+          coverage_x: row.coverage_x ?? "",
+          non_redundancy_x: row.non_redundancy_x ?? "",
+          relevance_y: row.relevance_y ?? "",
+          coverage_y: row.coverage_y ?? "",
+          non_redundancy_y: row.non_redundancy_y ?? "",
+          preference: row.preference ?? "",
+          comment: row.comment ?? "",
+          elapsed_ms: row.elapsed_ms ?? "",
+          saved_at: row.saved_at ?? "",
+        };
+      });
+    }
+
+    function download(format) {
+      showError("");
+      if (nComplete() < pack.items.length) {
+        showError("Finish all items before downloading.");
+        return;
+      }
+      const rows = ratingRows();
+      let blob;
+      let filename;
+      if (format === "json") {
+        const payload = {
+          mode: pack.mode,
+          rater_id: pack.rater_id,
+          study_id: pack.study_id,
+          n_items: pack.items.length,
+          n_complete: nComplete(),
+          completion: 1,
+          ratings: rows,
+        };
+        blob = new Blob([JSON.stringify(payload, null, 2) + "\n"], { type: "application/json" });
+        filename = `human_eval_${pack.mode}_${pack.rater_id}_results.json`;
+      } else {
+        const headers = Object.keys(rows[0]);
+        const esc = (v) => {
+          const s = String(v ?? "");
+          if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+          return s;
+        };
+        const lines = [headers.join(",")].concat(rows.map((row) => headers.map((h) => esc(row[h])).join(",")));
+        blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv;charset=utf-8" });
+        filename = `human_eval_${pack.mode}_${pack.rater_id}_results.csv`;
+      }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(a.href);
+      $("downloadMsg").textContent = `Downloaded ${format.toUpperCase()}.`;
+    }
+
+    $("startBtn").addEventListener("click", start);
+    $("saveBtn").addEventListener("click", save);
+    $("downloadCsvBtn").addEventListener("click", () => download("csv"));
+    $("downloadJsonBtn").addEventListener("click", () => download("json"));
+    $("prevBtn").addEventListener("click", () => {
+      index = (index - 1 + pack.items.length) % pack.items.length;
+      render();
+    });
+    $("nextBtn").addEventListener("click", () => {
+      const openId = firstOpenId();
+      if (openId) {
+        const idx = pack.items.findIndex((item) => item.item_id === openId);
+        index = idx >= 0 ? idx : index;
+      } else {
+        index = (index + 1) % pack.items.length;
+      }
+      render();
+    });
+
+    // Auto-start when opened as a file so raters need one click less.
+    start();
+  })();
+  </script>
+</body>
+</html>

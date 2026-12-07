@@ -50,8 +50,17 @@ PYTHONPATH=backend python experiments/human_eval/build_study.py \
 condition key is written under `experiments/human_eval/keys/` (gitignored).
 Only `manifest_*.json` (seed and key hash) is safe to commit.
 
-Raters can use `experiments/human_eval/rater_app.html` locally. See
-`docs/human_eval_launch.md`.
+For the capped exploratory main study, prefer offline packs (no server):
+
+```bash
+PYTHONPATH=backend python experiments/scripts/prepare_human_eval_main_offline.py
+```
+
+Raters open `experiments/human_eval/offline/main/rater_R*.html` in a browser
+(file://). Cap is 15 items per rater. See `docs/human_eval_launch.md`.
+
+The API UI `experiments/human_eval/rater_app.html` remains for pilot / networked
+sessions.
 
 Then, against the API:
 

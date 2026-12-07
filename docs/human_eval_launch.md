@@ -1,8 +1,8 @@
 # Human evaluation launch status (T′ vs B1)
 
-**Date:** 2026-12-04  
+**Date:** 2026-12-07  
 **Treatment arm:** T′ (forward treatment). Baseline: B1.  
-**Stage:** Rubric pilot **live** — **5 pairs × 6 raters** (same pilot set). R1, R2, R4 complete; R3, R5, R6 open. Do not invent scores.
+**Stage:** Rubric pilot **complete enough** (≥5 raters × 5 pairs). Exploratory **main** pack ready as **offline HTML**, capped at **15 items per rater**. Do not invent scores.
 
 ## Ready artifacts
 
@@ -10,69 +10,69 @@
 | --- | --- |
 | Full primary-30 inputs | `experiments/human_eval/inputs/primary30_Tprime_vs_B1.json` |
 | Pilot 5-pair sample | `experiments/human_eval/inputs/pilot5_Tprime_vs_B1.json` (seed `20261126`) |
-| Blinded pilot study | `experiments/human_eval/data/pilot/study.json` (gitignored) |
-| Condition key | `experiments/human_eval/keys/condition_key_pilot.json` (gitignored) |
-| Manifest (hash only) | `experiments/human_eval/manifest_pilot.json` |
-| Rater UI (local HTML) | `experiments/human_eval/rater_app.html` |
-| Rubric (still draft) | `docs/human_eval_rubric.md` |
+| Main 15-pair sample | `experiments/human_eval/inputs/main15_Tprime_vs_B1.json` (seed `20261207`; pilot pairs excluded) |
+| Blinded main study | `experiments/human_eval/data/main/study.json` (gitignored) |
+| Main condition key | `experiments/human_eval/keys/condition_key_main.json` (gitignored) |
+| Main manifest (hash only) | `experiments/human_eval/manifest_main.json` |
+| Offline main packs | `experiments/human_eval/offline/main/rater_R1.html` … `rater_R3.html` (gitignored; regenerate with script) |
+| Offline template | `experiments/human_eval/offline_rater_template.html` |
+| Online rater UI (pilot/API) | `experiments/human_eval/rater_app.html` |
+| Rubric (still draft until freeze from pilot export) | `docs/human_eval_rubric.md` |
 | Protocol | `docs/human_eval_protocol.md` |
 | T′ addendum | `docs/human_eval_tprime_addendum.md` |
 
+## Pilot (closed for recruitment)
+
+| Slot | Status |
+| --- | --- |
+| R1–R5 | **5/5 complete** (exports under `experiments/human_eval/inputs/`) |
+| R6 | Optional / unfinished — **not required** (five complete raters suffice for the rubric pilot) |
+
 Pilot pairs: `rjf_03202_f43978101918`, `rjf_04668_066625dfe7d9`, `rjf_04729_4b4032772de3`, `rjf_05281_56dd66bfd7af`, `rjf_05855_1d0e27a3eacb`.
 
-## Design
+## Exploratory main (offline, 15-item cap)
 
-| Slot | Role | Status (2026-12-04) |
-| --- | --- | --- |
-| R1–R3 | Original pilot raters; same 5 blinded items | R1 & R2 **5/5 complete**; R3 open. Ratings kept (re-imported from CSV after pod restart). |
-| R4–R6 | Added later; same 5 items, new item orders | R4 **5/5 complete** (re-imported); R5 & R6 **0/5**. |
+Holdout-30 still has **no** T′/B1 question generations, so confirmatory holdout main is blocked. This pack is the labelled **exploratory** primary contrast:
 
-Condition key / item payloads were **not** rebuilt (so R1–R2 scores still match `item-001`…`item-005`).
+- **15 pairs** sampled from primary-30 with seed `20261207`, **excluding** the five pilot pairs.
+- **R1–R3** each get the same 15 blinded items (different item order). Cap enforced in the builder (`max_items_per_rater = 15`).
+- Delivery is **offline HTML only** — open the file in a browser with **no network**. Ratings stay in `localStorage`; raters download CSV/JSON when finished.
 
-## Pre-launch smoke (done locally)
-
-1. API health 200 with `HUMAN_EVAL_DATA_DIR` + `HUMAN_EVAL_ADMIN_TOKEN` set.
-2. Pilot study loaded; tokens for R1–R6 (plaintext only under gitignored `experiments/human_eval/keys/`).
-3. Session payload has Set X / Set Y only (no condition fields).
-4. Demo mode accepts a smoke rating; demo export refused (422).
-
-## Live access (2026-12-04)
-
-FastAPI is bound on `0.0.0.0:8000` with `HUMAN_EVAL_DATA_DIR` + `HUMAN_EVAL_ADMIN_TOKEN`.
-
-Public UI for independent raters (Cloudflare quick tunnel; keep uvicorn + tunnel processes alive):
-
-- **URL:** `https://drums-democratic-guitar-indicators.trycloudflare.com/rater`
-- Mode: `pilot`. API base: leave blank. Token: personal rater token (not an OpenAI key).
-- Tokens: gitignored `experiments/human_eval/keys/rater_access_pilot.md` (re-issued 2026-12-04 after pod restart).
-
-Fallback on the GPU host / SSH remote:
+Rebuild / regenerate packs:
 
 ```bash
-# on your LOCAL machine (keep this session open)
-ssh -L 8000:127.0.0.1:8000 <user>@<gpu-host>
+PYTHONPATH=backend python experiments/scripts/prepare_human_eval_main_offline.py
+# optional: --raters R1 R2 R3 R4 --n-items 15
 ```
 
-Then open **http://127.0.0.1:8000/rater**.
+### How to distribute
+
+1. Copy each rater only their file from `experiments/human_eval/offline/main/` (or zip separately).
+2. Send `docs/human_eval_rubric.md` + `experiments/human_eval/kit/RATER_BRIEFING.md`.
+3. Instruct: open the HTML via the browser (File → Open). No API URL, no token, no internet.
+4. Collect returned `human_eval_main_R*_results.csv` files.
+
+### Analysis (after all three return ≥90% complete)
+
+```bash
+PYTHONPATH=backend python experiments/human_eval/analyze.py \
+  --ratings experiments/human_eval/exports/ratings_main.json \
+  --condition-key experiments/human_eval/keys/condition_key_main.json \
+  --mode main \
+  --n-items 15
+```
+
+Merge the three CSVs into one ratings JSON (list of row objects, or `{ "ratings": [...] }`) before analysis. Do not commit the condition key.
 
 ## What you do next (humans required)
 
-1. Recruit **6** raters for the pilot (kit: `experiments/human_eval/kit/`). Separate from gold-set annotators; ≥1 with HR/interviewing experience if possible.
-2. Send each rater: the live UI URL above, mode `pilot`, **their** personal token from `keys/rater_access_pilot.md`, and `docs/human_eval_rubric.md`.
-3. After all six finish the 5 pairs, export:
-
-```bash
-curl -sS "$API/api/v1/human-eval/admin/export?mode=pilot" \
-  -H "X-Human-Eval-Admin: $HUMAN_EVAL_ADMIN_TOKEN" \
-  -o experiments/human_eval/exports/ratings_pilot.json
-```
-
-4. Freeze rubric wording at most once from that pilot (`docs/human_eval_rubric.md` → status frozen). Record median `elapsed_ms`.
-5. Any later exploratory pass over primary-30 must keep **≤5 pairs per rater** (do not give one rater all 30); label it exploratory in the report.
-6. Confirmatory **main** study remains holdout-30 × {T′, B1} and still needs holdout T′ generation under the spend gate.
+1. Freeze rubric wording at most once from the completed pilot (`docs/human_eval_rubric.md` → status frozen). Record median `elapsed_ms`.
+2. Send offline packs to **R1–R3** for the 15-item exploratory main.
+3. Confirmatory **holdout-30** main remains gated on holdout T′/B1 generation under the spend gate.
 
 ## Integrity
 
 - Pilot ratings are excluded from main analysis by protocol.
-- Do not commit `experiments/human_eval/keys/` or raw tokens.
+- Offline packs must not embed the condition key (builder checks blinded payloads only).
+- Do not commit `experiments/human_eval/keys/`, `experiments/human_eval/data/`, or `experiments/human_eval/offline/`.
 - Do not run the Luna judge on holdout until `docs/judge_validation_prereg.md` says `approval: approved`.

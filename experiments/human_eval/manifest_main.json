@@ -1,0 +1,54 @@
+{
+  "seed": 20261207,
+  "n_items": 15,
+  "n_raters": 3,
+  "n_t_on_x": 7,
+  "condition_key_sha256": "ec0733a63ab5067d9ad6e268bfd1b9578c30bad63cb0013ec881c1b3b2ab6e00",
+  "mode": "main",
+  "delivery": "offline_html",
+  "treatment": "Tprime",
+  "baseline": "B1",
+  "label": "exploratory_primary15_offline",
+  "n_pairs_sampled": 15,
+  "max_items_per_rater": 15,
+  "sample_seed": 20261207,
+  "sample_pair_ids": [
+    "rjf_03173_9a0a3c4d8ba0",
+    "rjf_03311_f96e539f2ada",
+    "rjf_03496_b9650aabb896",
+    "rjf_03497_3352c5d0c630",
+    "rjf_03558_5a71f8cf9f12",
+    "rjf_03611_ef2aa407d208",
+    "rjf_04423_8ebcbfa69c51",
+    "rjf_04553_ea8f275312b4",
+    "rjf_05015_76a5778b1247",
+    "rjf_05901_0ce23bc466db",
+    "rjf_05952_f7fee569a3d8",
+    "rjf_05997_55a65605ad8f",
+    "rjf_06021_14549a02aa4a",
+    "rjf_06115_0a36e59a7e9d",
+    "rjf_06210_7de5fd638e77"
+  ],
+  "excluded_pilot_pair_ids": [
+    "rjf_03202_f43978101918",
+    "rjf_04668_066625dfe7d9",
+    "rjf_04729_4b4032772de3",
+    "rjf_05281_56dd66bfd7af",
+    "rjf_05855_1d0e27a3eacb"
+  ],
+  "raters": [
+    "R1",
+    "R2",
+    "R3"
+  ],
+  "inputs": "experiments/human_eval/inputs/main15_Tprime_vs_B1.json",
+  "offline_packs": [
+    "experiments/human_eval/offline/main/rater_R1.html",
+    "experiments/human_eval/offline/main/rater_R2.html",
+    "experiments/human_eval/offline/main/rater_R3.html"
+  ],
+  "rubric": "docs/human_eval_rubric.md",
+  "protocol": "docs/human_eval_protocol.md",
+  "addendum": "docs/human_eval_tprime_addendum.md",
+  "note": "Exploratory main pack: 15 primary-30 pairs \u00d7 \u22653 raters, offline HTML only. Pilot pairs excluded. Confirmatory holdout-30 still requires holdout T\u2032 generation. Re-running rebuilds blinding and invalidates prior offline ratings."
+}

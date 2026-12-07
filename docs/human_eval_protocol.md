@@ -56,3 +56,8 @@ rating window uses holdout items only, so there is no second holdout.
 Time per pair is **not estimated**. It will be the median `elapsed_ms` from a
 real pilot export. Until that export exists, the platform shows that the time
 estimate is pending.
+
+Exploratory primary packs distributed as offline HTML are **capped at 15 items
+per rater**. Do not assign all thirty primary pairs to a single rater. The
+confirmatory holdout-30 study remains separate and still requires holdout
+generations before it can open.

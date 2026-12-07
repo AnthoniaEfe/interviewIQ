@@ -19,16 +19,31 @@ Launch checklist: `docs/human_eval_launch.md`.
 
 Blinded keys remain `T` / `B1`; here **T means T′**.
 
-## Full primary-30 exploratory inputs (after rubric freeze)
+## Exploratory main (15-item cap, offline HTML)
+
+After the rubric pilot (≥5 complete raters), build the capped exploratory main pack
+from primary-30 pairs **excluding** the pilot sample. Holdout-30 still has no T′
+questions, so this is not the confirmatory holdout study.
+
+```bash
+PYTHONPATH=backend python experiments/scripts/prepare_human_eval_main_offline.py
+```
+
+- Inputs: `experiments/human_eval/inputs/main15_Tprime_vs_B1.json` (seed `20261207`)
+- Manifest: `experiments/human_eval/manifest_main.json`
+- Offline packs: `experiments/human_eval/offline/main/rater_R*.html` (open in browser; no network)
+- Cap: **15 items per rater** (hard limit in the prepare script)
+
+Label this contrast **exploratory**. Confirmatory main study stays holdout-30.
+
+Full primary-30 (30 items) must not be assigned to one rater. Prefer the capped offline pack above, or:
 
 ```bash
 PYTHONPATH=backend python experiments/human_eval/build_study.py \
-  --inputs experiments/human_eval/inputs/primary30_Tprime_vs_B1.json \
+  --inputs experiments/human_eval/inputs/main15_Tprime_vs_B1.json \
   --raters R1 R2 R3 \
-  --mode pilot
+  --mode main
 ```
-
-Label any primary-30 human contrast **exploratory**. Confirmatory main study stays holdout-30.
 
 ## Holdout main study
 

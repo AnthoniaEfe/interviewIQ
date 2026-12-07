@@ -5,41 +5,38 @@ gold-set annotators, and you should not use that pack.
 
 ## Task
 
-You rate **five** items. Each item shows one job and one candidate, then
-**Set X** and **Set Y**. Score each set from 1 to 5 on relevance, coverage, and
-non-redundancy, using the anchors in the study rubric. Then choose Set X, Set Y,
-or no preference.
+You rate the items in your pack (pilot: **five**; exploratory main: **fifteen**).
+Each item shows one job and one candidate, then **Set X** and **Set Y**. Score
+each set from 1 to 5 on relevance, coverage, and non-redundancy, using the
+anchors in the study rubric. Then choose Set X, Set Y, or no preference.
 
 The two sets are different methods. The page does not say which is which. Do
 not try to guess.
 
 ## Effort
 
-Time per pair has **not been measured**. A short pilot on a different set of
-pairs will measure it before the main study. Until that number exists, plan on
-a multi-hour task only after the study owner sends the measured estimate. Do
-not treat any number in this file as a measured duration.
+Use the measured median time from the completed rubric pilot when the study
+owner sends it. Until then, plan a multi-hour session for the 15-item main pack.
+Do not treat any number in this file as a measured duration.
 
-## How to work
+## How to work — offline main pack (preferred for main)
+
+1. Open **your** `rater_R*.html` file in a browser (double-click or File → Open).
+2. No internet, API URL, or token is required.
+3. Score Set X and Set Y, set a preference, and Save. Progress is stored in this
+   browser only.
+4. When every item is complete, use **Download results (CSV)** and send that file
+   to the study owner.
+
+Do not open another rater’s HTML file.
+
+## How to work — online pilot / API (legacy)
 
 You receive a personal token. There is no account and no password.
 
-**Preferred:** open `experiments/human_eval/rater_app.html` in a browser, paste
-the API base URL, mode (`pilot` or `main`), and your token, then click
-Load session. Score Set X and Set Y with the rubric anchors, set a preference,
-and Save. You can leave and resume later. When every pair is complete, use
-**Download results (CSV)** for a spreadsheet copy of your scores (JSON also
-available). That file is blinded and does not reveal which method is which.
-
-**Alternative (curl):**
-
-1. Load your session (`GET /api/v1/human-eval/session?token=…&mode=…`).
-2. Read the job, candidate, Set X, and Set Y for the current pair.
-3. Submit scores with `POST /api/v1/human-eval/ratings?token=…&mode=…`.
-4. Reload the same session later to resume at the first unfinished pair.
-5. When every pair is complete, download your scores with
-   `GET /api/v1/human-eval/my-results?token=…&mode=…&format=csv` (or `format=json`).
-   Do not guess which set is which.
+Open `experiments/human_eval/rater_app.html` (or the hosted `/rater` URL), paste
+the API base if needed, mode (`pilot` or `main`), and your token, then Load
+session. Save ratings as you go. Download CSV when finished.
 
 ## Independence
 
@@ -48,5 +45,6 @@ to choose scores.
 
 ## Problems
 
-If the token fails, a score does not stick after reload, or you see a label other
-than Set X and Set Y, stop and email the contact who sent the token.
+If scores disappear after reload, the download button stays disabled after all
+items look complete, or you see a label other than Set X and Set Y, stop and
+email the contact who sent the pack.
