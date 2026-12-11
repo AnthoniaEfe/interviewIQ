@@ -1,8 +1,8 @@
 # Human evaluation launch status (T′ vs B1)
 
-**Date:** 2026-12-07  
+**Date:** 2026-12-11  
 **Treatment arm:** T′ (forward treatment). Baseline: B1.  
-**Stage:** Rubric pilot **complete enough** (≥5 raters × 5 pairs). Exploratory **main** pack ready as **offline HTML**, capped at **15 items per rater**. Do not invent scores.
+**Stage:** Rubric pilot **complete enough** (≥5 raters × 5 pairs). Exploratory **main** pack **regenerated and on disk** as **offline HTML** (R1–R3), capped at **15 items per rater**. Do not invent scores. Do not re-run the builder after distribution (rebuilds blinding).
 
 ## Ready artifacts
 

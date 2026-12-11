@@ -1,7 +1,7 @@
 # InterviewIQ — Full-Tree Analysis Report
 
-**Date:** 2026-12-07  
-**Repository:** `interviewIQ` (branch `main`, HEAD `fb6f201`)  
+**Date:** 2026-12-11  
+**Repository:** `interviewIQ` (branch `main`, HEAD `5cc47ab`)  
 **Thesis goal:** Hybrid Profile-Gap Analysis Framework for Personalized and Competency-Balanced LLM Interview Question Generation  
 **Primary dataset:** [`cnamuangtoun/resume-job-description-fit`](https://huggingface.co/datasets/cnamuangtoun/resume-job-description-fit)
 
@@ -19,7 +19,7 @@ The **thesis claim is not yet fully supported**. Independent checks:
 2. InterviewIQ treatment **T does not beat** the profile-aware baseline **B1** on coverage, and **loses** to plain MMR **B2** on coverage and diversity.
 3. **Human gold-set (rounds 1–2) stays historical and negative on the IAA gate.** Main human QWK −0.033 [−0.317, 0.254] → G1 **not interpreted** for human validation (`docs/gold_set_report.md`).
 4. **Round 3 worked-rule re-labelling (same pack, LLM dual-coders P1/P2) cleared the IAA gate and supported G1 under the frozen rules** — IAA QWK 0.842 [0.712, 0.935]; system QWK 0.624 [0.444, 0.751]; Spearman 0.752 [0.579, 0.849]; G2 separates; G4 no-adopt. This is **exploratory** and does **not** replace human round 1–2 unless humans replicate. Details: `docs/gold_set_round3.md`, `docs/gold_set_round3_report.md`.
-5. **Human-eval rubric pilot is complete enough** (R1–R5 at 5/5; R6 optional). Exploratory **main** pack built: **15 primary pairs × R1–R3**, pilot pairs excluded, **offline HTML only** (`experiments/human_eval/offline/main/rater_R*.html`; regenerate via `experiments/scripts/prepare_human_eval_main_offline.py`). Cap: 15 items/rater. Confirmatory holdout-30 main still blocked (no holdout T′/B1 generations).
+5. **Human-eval rubric pilot is complete enough** (R1–R5 at 5/5; R6 optional). Exploratory **main** offline packs **regenerated 2026-12-11** and present on disk: **15 primary pairs × R1–R3**, pilot pairs excluded, seed `20261207`, condition-key sha256 prefix `ec0733a63ab5067d` (`experiments/human_eval/offline/main/rater_R{1,2,3}.html`; builder `experiments/scripts/prepare_human_eval_main_offline.py`). Cap: 15 items/rater. Confirmatory holdout-30 main still blocked (no holdout T′/B1 generations).
 
 The frozen scale rule therefore returned **DIAGNOSE**, not SCALE. The 150-pair confirmatory run was correctly **not started** ($0). Spending more Terra tokens on historical T will not salvage the claim. **T′ is adopted as the forward treatment** (`docs/selector_tprime_adoption.md`; default `--selection tprime`; materialized sets in `experiments/results/selector_tprime_replay/treatment/`; human-eval inputs `experiments/human_eval/inputs/primary30_Tprime_vs_B1.json`). The remaining path that can still advance the title is **question-level human evaluation of T′ vs B1**. Gap-matrix *human* validation remains negative (rounds 1–2); round 3 only shows rule-consistent LLM dual-coding can clear G1 gates on the same pack.
 
@@ -450,7 +450,7 @@ Ranked by how much they can sink the thesis if ignored.
 | Done | Adopt T′ as forward treatment + materialize + human-eval inputs | $0 | `docs/selector_tprime_adoption.md` |
 | Done | Rubric pilot study build + API smoke + rater UI | $0 | `docs/human_eval_launch.md` |
 | Done | Pilot 5×N raters (≥5 complete) | $0 | R1–R5 done; R6 optional; see `docs/human_eval_launch.md` |
-| Ready | Exploratory main offline packs (15/rater) | $0 | `manifest_main.json`; packs under gitignored `experiments/human_eval/offline/main/` |
+| Done | Exploratory main offline packs (15/rater) regenerated 2026-12-11 | $0 | `manifest_main.json`; `experiments/human_eval/offline/main/rater_R{1,2,3}.html` |
 | Now | Freeze rubric from pilot; distribute offline R1–R3 packs | Rater time | Main CSV returns; analyze with `--n-items 15` |
 | Next | Confirmatory holdout-30 human study only after holdout T′/B1 generation | Rater time + Terra | Human DV on holdout |
 | Gate | Paid holdout T′/B1 generation | Terra | **Only if** humans prefer T′ or show material gains; else stop spend |
@@ -488,7 +488,10 @@ Gold-set is clearly negative on gap validity. That does **not** by itself kill t
 | Rubric pilot (5 pairs) | `experiments/human_eval/inputs/pilot5_Tprime_vs_B1.json`, `manifest_pilot.json` |
 | Human-eval launch | `docs/human_eval_launch.md` |
 | Main 15-pair inputs / manifest | `experiments/human_eval/inputs/main15_Tprime_vs_B1.json`, `manifest_main.json` |
-| Offline main packs (regen) | `experiments/scripts/prepare_human_eval_main_offline.py` → `experiments/human_eval/offline/main/` |
+| Offline main packs (on disk) | `experiments/human_eval/offline/main/rater_R1.html`, `rater_R2.html`, `rater_R3.html` (+ `README.md`) |
+| Offline main pack builder | `experiments/scripts/prepare_human_eval_main_offline.py` |
+| Main condition key (gitignored) | `experiments/human_eval/keys/condition_key_main.json` |
+| Blinded main study (gitignored) | `experiments/human_eval/data/main/study.json` |
 | Rater UI (API) | `experiments/human_eval/rater_app.html` |
 | Offline rater template | `experiments/human_eval/offline_rater_template.html` |
 | Adaptive selector pre-reg | `docs/adaptive_selection_prereg.md` |
