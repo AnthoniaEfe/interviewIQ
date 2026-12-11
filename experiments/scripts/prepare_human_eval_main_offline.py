@@ -5,13 +5,14 @@ Holdout-30 has no T′/B1 questions yet, so this pack samples 15 primary-30
 pairs that were not in the rubric pilot, labels the study exploratory, and
 writes self-contained HTML files that run with file:// (no network).
 
-Writes:
+Writes (one Vercel-ready root per rater):
   experiments/human_eval/inputs/main15_Tprime_vs_B1.json
   experiments/human_eval/data/main/study.json  (gitignored)
   experiments/human_eval/keys/condition_key_main.json  (gitignored)
   experiments/human_eval/manifest_main.json  (hash only; safe to commit)
-  experiments/human_eval/offline/main/rater_R*.html  (gitignored)
-  experiments/human_eval/offline/main/README.md
+  experiments/human_eval/offline/main_R{N}/rater_R{N}.html
+  experiments/human_eval/offline/main_R{N}/README.md
+  experiments/human_eval/offline/main_R{N}/vercel.json
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ FULL = ROOT / "experiments/human_eval/inputs/primary30_Tprime_vs_B1.json"
 PILOT_MANIFEST = ROOT / "experiments/human_eval/manifest_pilot.json"
 MAIN_INPUTS = ROOT / "experiments/human_eval/inputs/main15_Tprime_vs_B1.json"
 TEMPLATE = ROOT / "experiments/human_eval/offline_rater_template.html"
-OFFLINE_DIR = ROOT / "experiments/human_eval/offline/main"
+OFFLINE_ROOT = ROOT / "experiments/human_eval/offline"
 
 MAIN_SEED = 20261207
 DEFAULT_RATERS = ["R1", "R2", "R3"]
@@ -56,7 +57,14 @@ def _ordered_items_for_rater(blinded: dict, rater_id: str) -> list[dict]:
     return [by_id[item_id] for item_id in order]
 
 
-def _write_offline_pack(rater_id: str, pack: dict) -> Path:
+def _rater_dir(rater_id: str) -> Path:
+    return OFFLINE_ROOT / f"main_{rater_id}"
+
+
+def _write_offline_pack(rater_id: str, pack: dict, n_items: int, seed: int) -> Path:
+    out_dir = _rater_dir(rater_id)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
     template = TEMPLATE.read_text(encoding="utf-8")
     # Embed JSON safely inside a script tag (break out of </script>).
     payload = json.dumps(pack, ensure_ascii=False).replace("<", "\\u003c")
@@ -65,8 +73,63 @@ def _write_offline_pack(rater_id: str, pack: dict) -> Path:
         .replace("__N_ITEMS__", str(len(pack["items"])))
         .replace("__STUDY_JSON__", payload)
     )
-    out = OFFLINE_DIR / f"rater_{rater_id}.html"
+    out = out_dir / f"rater_{rater_id}.html"
     out.write_text(html, encoding="utf-8")
+
+    vercel = {
+        "cleanUrls": False,
+        "rewrites": [
+            {
+                "source": "/",
+                "destination": f"/rater_{rater_id}.html",
+            }
+        ],
+    }
+    (out_dir / "vercel.json").write_text(
+        json.dumps(vercel, indent=2) + "\n", encoding="utf-8"
+    )
+
+    readme = f"""# Offline main pack — {rater_id}
+
+**Mode:** main (exploratory primary-{n_items}; holdout-30 T′ not generated yet)  
+**Cap:** {MAX_PER_RATER} items  
+**Seed:** {seed}  
+**Rater:** {rater_id} only
+
+This directory is a **standalone Vercel project root**. Deploy it separately from
+`main_R1` / `main_R2` / `main_R3` so each rater gets an independent URL.
+
+## Files
+
+| File | Role |
+| --- | --- |
+| `rater_{rater_id}.html` | Blinded rating UI (self-contained; works offline too) |
+| `vercel.json` | Rewrites `/` → `/rater_{rater_id}.html` |
+
+## Deploy on Vercel (this folder only)
+
+1. Create a **new** Vercel project (do not reuse another rater’s project).
+2. Set the project **Root Directory** to `experiments/human_eval/offline/main_{rater_id}`.
+3. Framework: Other / static. No build command; output is this directory.
+4. Deploy. The site root serves `rater_{rater_id}.html`.
+
+Do not point one Vercel project at more than one `main_R*` folder.
+
+## How to rate
+
+1. Open the deployed URL (or open `rater_{rater_id}.html` via File → Open).
+2. Score Set X and Set Y with the rubric. Ratings save in this browser’s localStorage.
+3. When all {n_items} items are complete, download CSV and send it to the study owner.
+
+Do not open another rater’s HTML or URL. Do not use AI assistance. Do not guess methods.
+
+## Owner files
+
+- Inputs: `experiments/human_eval/inputs/main15_Tprime_vs_B1.json`
+- Manifest: `experiments/human_eval/manifest_main.json`
+- Condition key (gitignored): `experiments/human_eval/keys/condition_key_main.json`
+"""
+    (out_dir / "README.md").write_text(readme, encoding="utf-8")
     return out
 
 
@@ -119,7 +182,7 @@ def main() -> int:
     )
 
     study_id = built["manifest"]["condition_key_sha256"][:16]
-    OFFLINE_DIR.mkdir(parents=True, exist_ok=True)
+    OFFLINE_ROOT.mkdir(parents=True, exist_ok=True)
     written = []
     for rater_id in args.raters:
         items = _ordered_items_for_rater(built["blinded"], rater_id)
@@ -131,30 +194,13 @@ def main() -> int:
             "treatment_label_note": "T means Tprime; not shown to raters",
             "items": items,
         }
-        written.append(str(_write_offline_pack(rater_id, pack).relative_to(ROOT)))
-
-    readme = f"""# Offline main human-eval packs
-
-**Mode:** main (exploratory primary-{args.n_items}; holdout-30 T′ not generated yet)  
-**Cap:** {MAX_PER_RATER} items per rater  
-**Seed:** {args.seed}  
-**Raters:** {", ".join(args.raters)}
-
-## How to rate (no internet)
-
-1. Open your personal `rater_R*.html` file in a browser (double-click / File → Open).
-2. Score Set X and Set Y with the rubric. Ratings save in this browser’s localStorage.
-3. When all {args.n_items} items are complete, download CSV and send it to the study owner.
-
-Do not open another rater’s HTML file. Do not use AI assistance. Do not guess methods.
-
-## Owner files
-
-- Inputs: `experiments/human_eval/inputs/main15_Tprime_vs_B1.json`
-- Manifest: `experiments/human_eval/manifest_main.json`
-- Condition key (gitignored): `experiments/human_eval/keys/condition_key_main.json`
-"""
-    (OFFLINE_DIR / "README.md").write_text(readme, encoding="utf-8")
+        written.append(
+            str(
+                _write_offline_pack(rater_id, pack, args.n_items, args.seed).relative_to(
+                    ROOT
+                )
+            )
+        )
 
     manifest = {
         **built["manifest"],

@@ -21,8 +21,8 @@ Do not treat any number in this file as a measured duration.
 
 ## How to work — offline main pack (preferred for main)
 
-1. Open **your** `rater_R*.html` file in a browser (double-click or File → Open).
-2. No internet, API URL, or token is required.
+1. Open **your** pack only: the personal Vercel URL, or `rater_R*.html` via File → Open.
+2. No API URL or token is required (hosted packs still store ratings in this browser only).
 3. Score Set X and Set Y, set a preference, and Save. Progress is stored in this
    browser only.
 4. When every item is complete, use **Download results (CSV)** and send that file

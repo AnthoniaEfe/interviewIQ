@@ -31,7 +31,7 @@ PYTHONPATH=backend python experiments/scripts/prepare_human_eval_main_offline.py
 
 - Inputs: `experiments/human_eval/inputs/main15_Tprime_vs_B1.json` (seed `20261207`)
 - Manifest: `experiments/human_eval/manifest_main.json`
-- Offline packs: `experiments/human_eval/offline/main/rater_R*.html` (open in browser; no network)
+- Offline packs: `experiments/human_eval/offline/main_R{N}/rater_R{N}.html` (per-rater Vercel root or open in browser)
 - Cap: **15 items per rater** (hard limit in the prepare script)
 
 Label this contrast **exploratory**. Confirmatory main study stays holdout-30.

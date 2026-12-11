@@ -14,7 +14,7 @@
 | Blinded main study | `experiments/human_eval/data/main/study.json` (gitignored) |
 | Main condition key | `experiments/human_eval/keys/condition_key_main.json` (gitignored) |
 | Main manifest (hash only) | `experiments/human_eval/manifest_main.json` |
-| Offline main packs | `experiments/human_eval/offline/main/rater_R1.html` … `rater_R3.html` (gitignored; regenerate with script) |
+| Offline main packs | `experiments/human_eval/offline/main_R{1,2,3}/` — each folder is its own Vercel root (`rater_R*.html` + `vercel.json`) |
 | Offline template | `experiments/human_eval/offline_rater_template.html` |
 | Online rater UI (pilot/API) | `experiments/human_eval/rater_app.html` |
 | Rubric (still draft until freeze from pilot export) | `docs/human_eval_rubric.md` |
@@ -36,7 +36,7 @@ Holdout-30 still has **no** T′/B1 question generations, so confirmatory holdou
 
 - **15 pairs** sampled from primary-30 with seed `20261207`, **excluding** the five pilot pairs.
 - **R1–R3** each get the same 15 blinded items (different item order). Cap enforced in the builder (`max_items_per_rater = 15`).
-- Delivery is **offline HTML only** — open the file in a browser with **no network**. Ratings stay in `localStorage`; raters download CSV/JSON when finished.
+- Delivery is **per-rater HTML** under `offline/main_R{N}/` — open the file offline, or deploy each folder as a **separate** Vercel project (root rewrite → `rater_R{N}.html`). Ratings stay in `localStorage`; raters download CSV/JSON when finished.
 
 Rebuild / regenerate packs:
 
@@ -47,9 +47,11 @@ PYTHONPATH=backend python experiments/scripts/prepare_human_eval_main_offline.py
 
 ### How to distribute
 
-1. Copy each rater only their file from `experiments/human_eval/offline/main/` (or zip separately).
+1. Deploy **three** Vercel projects, each with Root Directory
+   `experiments/human_eval/offline/main_R1` / `main_R2` / `main_R3` (or zip/send
+   only that rater’s folder for offline File → Open).
 2. Send `docs/human_eval_rubric.md` + `experiments/human_eval/kit/RATER_BRIEFING.md`.
-3. Instruct: open the HTML via the browser (File → Open). No API URL, no token, no internet.
+3. Instruct: open **only** their URL (or HTML). No API URL, no token required.
 4. Collect returned `human_eval_main_R*_results.csv` files.
 
 ### Analysis (after all three return ≥90% complete)
@@ -74,5 +76,5 @@ Merge the three CSVs into one ratings JSON (list of row objects, or `{ "ratings"
 
 - Pilot ratings are excluded from main analysis by protocol.
 - Offline packs must not embed the condition key (builder checks blinded payloads only).
-- Do not commit `experiments/human_eval/keys/`, `experiments/human_eval/data/`, or `experiments/human_eval/offline/`.
+- Do not commit `experiments/human_eval/keys/` or `experiments/human_eval/data/`.
 - Do not run the Luna judge on holdout until `docs/judge_validation_prereg.md` says `approval: approved`.

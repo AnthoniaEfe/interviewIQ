@@ -56,8 +56,9 @@ For the capped exploratory main study, prefer offline packs (no server):
 PYTHONPATH=backend python experiments/scripts/prepare_human_eval_main_offline.py
 ```
 
-Raters open `experiments/human_eval/offline/main/rater_R*.html` in a browser
-(file://). Cap is 15 items per rater. See `docs/human_eval_launch.md`.
+Each rater uses `experiments/human_eval/offline/main_R{N}/` (standalone Vercel
+root or `file://` open of `rater_R{N}.html`). Cap is 15 items per rater. See
+`docs/human_eval_launch.md`.
 
 The API UI `experiments/human_eval/rater_app.html` remains for pilot / networked
 sessions.
