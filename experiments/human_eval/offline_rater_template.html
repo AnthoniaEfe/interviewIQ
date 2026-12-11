@@ -58,16 +58,44 @@
     .progress { font-weight: 600; }
     .error { color: var(--warn); white-space: pre-wrap; }
     details.cvjd { margin-top: 0.75rem; }
-    pre {
+    details.cvjd > summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--accent);
+      user-select: none;
+      padding: 0.2rem 0;
+    }
+    details.cvjd[open] > summary { margin-bottom: 0.5rem; }
+    .prose-text {
+      margin: 0;
       white-space: pre-wrap;
-      word-break: break-word;
+      overflow-wrap: anywhere;
+      word-break: normal;
       background: #fafaf9;
       border: 1px solid var(--line);
-      padding: 0.75rem;
-      max-height: 220px;
+      border-radius: 8px;
+      padding: 0.9rem 1rem;
+      max-height: 28rem;
       overflow: auto;
-      font-size: 0.85rem;
+      font: inherit;
+      font-size: 0.95rem;
+      line-height: 1.6;
+      color: var(--ink);
     }
+    .prose-text p {
+      margin: 0 0 0.85rem;
+    }
+    .prose-text p:last-child { margin-bottom: 0; }
+    .prose-text .section-label {
+      display: block;
+      margin: 1rem 0 0.35rem;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .prose-text .section-label:first-child { margin-top: 0; }
     .nav { display: flex; gap: 0.5rem; flex-wrap: wrap; }
   </style>
 </head>
@@ -101,10 +129,10 @@
       </div>
       <h2 style="margin-bottom:0.35rem">Job</h2>
       <p id="jobSummary"></p>
-      <details class="cvjd"><summary>Full job text</summary><pre id="jobText"></pre></details>
+      <details class="cvjd"><summary>Full job text</summary><div class="prose-text" id="jobText"></div></details>
       <h2 style="margin:1rem 0 0.35rem">Candidate</h2>
       <p id="candSummary"></p>
-      <details class="cvjd"><summary>Full CV text</summary><pre id="candText"></pre></details>
+      <details class="cvjd"><summary>Full CV text</summary><div class="prose-text" id="candText"></div></details>
     </div>
     <div class="grid2">
       <section class="panel set" id="setX"></section>
@@ -190,6 +218,115 @@
       return String(s).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[ch]));
     }
 
+    const SECTION_HEADERS = [
+      "Professional Summary", "Professional Experience", "Work Experience",
+      "Employment History", "Work History", "Technical Skills",
+      "Preferred Qualifications", "Required Qualifications", "Position Summary",
+      "About the Role", "Job Description", "Role Overview", "What You Will Do",
+      "What You'll Do", "What We Offer", "Position Title", "Position Type",
+      "Duties Include", "Key Responsibilities", "Core Responsibilities",
+      "Summary", "Profile", "Objective", "Experience", "Employment",
+      "Education", "Skills", "Certifications", "Projects", "Achievements",
+      "Awards", "Languages", "Interests", "References", "Duties",
+      "Responsibilities", "Requirements", "Qualifications", "Benefits",
+      "Compensation", "Location", "Organization", "Department", "About Us"
+    ].sort((a, b) => b.length - a.length);
+
+    const ABBREV = new Set([
+      "mr", "mrs", "ms", "dr", "sr", "jr", "vs", "etc", "inc", "ltd", "co",
+      "st", "ave", "blvd", "dept", "univ", "est", "approx", "fig", "vol"
+    ]);
+
+    function formatReadableSource(raw) {
+      let s = String(raw || "");
+      s = s.replace(/\r\n?/g, "\n").replace(/\t+/g, " ");
+      s = s.replace(/[ \u00a0\u2000-\u200b]+/g, " ");
+      s = s.replace(/ *\n */g, "\n");
+      s = s.replace(/\n{3,}/g, "\n\n");
+      // Missing space after sentence punctuation: "taxes.Results" / "GAAP.Accounting"
+      s = s.replace(/([A-Za-z]{2,}|\d|\))([.!?])([A-Z])/g, "$1$2 $3");
+      // Missing space after comma/colon before a capital: "Ecosystem,Big" / "Title:Senior"
+      s = s.replace(/([a-z0-9]),([A-Z])/g, "$1, $2");
+      s = s.replace(/([A-Za-z0-9]):([A-Z])/g, "$1: $2");
+      // Common JD/CV glues
+      s = s.replace(/\b(hours)(week)\b/gi, "$1/$2");
+      s = s.replace(/\b(and)(or)\b/gi, "$1/$2");
+      s = s.replace(/\b(year)(Total)\b/g, "$1. $2");
+      s = s.replace(/(\d)(year|years|month|months)\b/gi, "$1 $2");
+      s = s.replace(/\b(Expected in)(\d{4})/gi, "$1 $2");
+      s = s.replace(/\b(in|of)(\d{4})(?=[A-Za-z])/gi, "$1 $2");
+      s = s.replace(/\b(Work History|Employment History)(?=\d)/gi, "$1\n\n");
+      // Date ranges may be glued to the next title: "08/2012to2014Staff…"
+      s = s.replace(/\b(\d{1,2}\/\d{4})to(to)?(\d{4}|Current|Present)/gi, "$1 to $3");
+      s = s.replace(/\b(\d{4})to(to)?(\d{4}|Current|Present)/gi, "$1 to $3");
+      s = s.replace(/(\d{4})toto(?=[A-Za-z])/gi, "$1 to ");
+      s = s.replace(/(\d{4})to(?=[A-Z])/g, "$1 to ");
+      s = s.replace(/\btoto\b/gi, " to ");
+      s = s.replace(/,{2,}/g, ", ");
+      s = s.replace(/\.(\d{1,2}\/\d{4})/g, ". $1");
+      s = s.replace(/\b(Systems|University|College|Institute)([A-Z][a-z])/g, "$1\n\n$2");
+      // Long lowercase run glued to a Capitalized word: "frameworkAnalyzes"
+      s = s.replace(/([a-z]{6,})([A-Z][a-z]{4,})/g, "$1. $2");
+      // Split glued section headers: "SummaryI am" / "ExperienceSenior"
+      for (const header of SECTION_HEADERS) {
+        const re = new RegExp(
+          `(^|[\\n.!? ])(${header.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?=[A-Z0-9])`,
+          "gi"
+        );
+        s = s.replace(re, (match, pre, label) => `${pre}\n\n@@${label}@@\n\n`);
+      }
+      // Multi-word ALL-CAPS JD labels with colon: "POSITION SUMMARY: The …"
+      s = s.replace(
+        /(^|[\n ])([A-Z]{4,}(?:\s+[A-Z]{2,})+):\s+/g,
+        (match, pre, label) => `${pre}\n\n@@${label}@@\n\n`
+      );
+      // Common ALL-CAPS headers without colon: "RESPONSIBILITIES Satisfactorily…"
+      s = s.replace(
+        /(^|[\n ])(RESPONSIBILITIES|REQUIREMENTS|QUALIFICATIONS|DUTIES|BENEFITS|COMPENSATION)\s+(?=[A-Z])/g,
+        (match, pre, label) => `${pre}\n\n@@${label}@@\n\n`
+      );
+      // Date/status glued to the next employer or title (avoid splitting JavaScript etc.)
+      s = s.replace(/\b(Present|Current|Now)([A-Z][a-z])/g, "$1\n\n$2");
+      s = s.replace(/(\d{4}|Present)([A-Z][a-z]{2,})/g, "$1\n\n$2");
+      // Title glued to employer: "Staff AccountantWest Liberty"
+      s = s.replace(
+        /\b(Accountant|Engineer|Manager|Developer|Analyst|Specialist|Coordinator|Consultant|Associate|Intern|Officer|Director|Coach|Lifeguard|Operator|Assistant)([A-Z][a-z])/g,
+        "$1\n\n$2"
+      );
+      // Soft-wrap long paragraphs on real sentence ends (skip Sr./Dr./U.S./etc.)
+      s = s.split(/\n{2,}/).map((para) => {
+        if (para.length < 420 || para.startsWith("@@")) return para;
+        return para.replace(/([A-Za-z0-9)])\.\s+(?=[A-Z])/g, (match, ch, offset) => {
+          const before = para.slice(Math.max(0, offset - 12), offset + 1);
+          const m = before.match(/([A-Za-z]+)\.$/);
+          if (m && (m[1].length <= 1 || ABBREV.has(m[1].toLowerCase()))) return match;
+          return `${ch}.\n\n`;
+        });
+      }).join("\n\n");
+      s = s.replace(/\n{3,}/g, "\n\n").trim();
+      return s;
+    }
+
+    function renderProse(el, raw) {
+      const formatted = formatReadableSource(raw);
+      if (!formatted) {
+        el.innerHTML = `<p class="muted">(empty)</p>`;
+        return;
+      }
+      const blocks = formatted.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
+      el.innerHTML = blocks.map((block) => {
+        const labeled = block.match(/^@@(.+?)@@(?:\s*([\s\S]*))?$/);
+        if (labeled) {
+          const head = `<span class="section-label">${escapeHtml(labeled[1])}</span>`;
+          const rest = (labeled[2] || "").trim();
+          if (!rest) return head;
+          return `${head}<p>${escapeHtml(rest).replace(/\n/g, "<br>")}</p>`;
+        }
+        const withBreaks = escapeHtml(block).replace(/\n/g, "<br>");
+        return `<p>${withBreaks}</p>`;
+      }).join("");
+    }
+
     function scoreSelect(name, value) {
       const opts = [1,2,3,4,5].map(v => `<option value="${v}" ${Number(value)===v?"selected":""}>${v}</option>`).join("");
       return `<select data-field="${name}"><option value="">—</option>${opts}</select>`;
@@ -225,8 +362,8 @@
       $("itemMeta").textContent = `${item.item_id}${isComplete(draft) ? " (complete)" : ""}`;
       $("jobSummary").textContent = item.job_summary || "";
       $("candSummary").textContent = item.candidate_summary || "";
-      $("jobText").textContent = item.job_text || "";
-      $("candText").textContent = item.candidate_text || "";
+      renderProse($("jobText"), item.job_text || "");
+      renderProse($("candText"), item.candidate_text || "");
       renderSet($("setX"), "Set X", item.set_x, "x", draft);
       renderSet($("setY"), "Set Y", item.set_y, "y", draft);
       $("preference").value = draft.preference || "";
