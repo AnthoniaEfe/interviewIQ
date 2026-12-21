@@ -1,0 +1,8 @@
+seed: 42
+djinni:
+  min_cv_chars: 300
+  it_keywords: TBD          # list of Primary Keyword values treated as IT roles
+  anonymise: true
+pairs: {total: 300, per_tier: 100, dev: 100, test: 200}
+gold: {n_pairs: 100, from_dev: 40, from_test: 60, double_annotated: 30}
+human_eval: {n_pairs: 50}

@@ -1,0 +1,17 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.cache/
+data/raw/*
+data/interim/*
+data/processed/*
+!data/**/.gitkeep
+data/annotations/*
+!data/annotations/.gitkeep
+analysis/outputs/*
+!analysis/outputs/.gitkeep
+experiments/*/llm_cache/
+*.parquet
