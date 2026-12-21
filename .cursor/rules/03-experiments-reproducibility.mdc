@@ -1,0 +1,37 @@
+---
+description: Protocol for running experiments, logging, blinding and human evaluation data.
+globs: experiments/**, configs/**, src/pipeline/**, src/humaneval/**, data/**
+alwaysApply: false
+---
+
+# Experiment Protocol (RO3, RO4)
+
+## Design
+- **Within-subject, paired:** for each (CV, JD) pair, generate one baseline set and one treatment set with the same model, temperature, and question count. The ONLY difference is the pipeline under test.
+- **Ablation arms** (RO4): treatment full; −hybrid gap (TF-IDF only / LLM only); −adaptive threshold (fixed); −competency-weighted MMR (plain MMR / none); −budget. Pre-register the arm list in the config before running.
+- Fixed N of CV/JD pairs and question set size per config; never drop pairs after seeing results. If a pair fails, log it and report the exclusion.
+
+## Every run
+1. Run ID: `YYYYMMDD-HHMM-<short-name>`; output to `experiments/<run_id>/` (never overwrite).
+2. Save: resolved config, git commit hash, package versions, random seeds, model + parameters, per-call LLM log, raw outputs, filtered outputs, automatic metrics (CSV), run summary (JSON).
+3. Outputs are immutable. Re-runs create new run IDs.
+4. After the run: update `progress.md` and append to `report.md` (see the progress/report rule).
+
+## Blind human evaluation
+- Anonymise sets as `Set A / Set B` with a **randomised, recorded** assignment (seeded) so baseline/treatment position is counterbalanced. Strip anything that reveals the pipeline (style tags, competency labels, ordering by competency) from the evaluator packet — or randomise ordering consistently for both.
+- Keep the unblinding key in a separate file that evaluators never see.
+- Collect per set: relevance (Likert 1-5 per question), perceived coverage, perceived redundancy, and an overall pairwise preference (A / B / tie) with an optional free-text reason.
+- Use ≥2 raters per item to allow inter-rater agreement. Store raw ratings in `data/annotations/` in long format (`rater_id, pair_id, set_label, question_id, metric, value`).
+- Provide a rater instruction sheet and a pilot of a few items; record any rubric changes in the decision log.
+
+## Data ethics
+- Use **synthetic or anonymised** CVs/JDs only. Remove names, emails, phones, addresses, employer-identifying details before data enters `data/processed/`.
+- `data/raw/` is read-only; never commit real personal data. Add patterns to `.gitignore`.
+- Do not send un-anonymised personal data to external LLM APIs.
+
+## Phase gating (see 09-phase-plan.mdc)
+- Phase 1 (baseline) and Phase 2 (treatment) share identical pairs, splits, model, temperature, N and `max_tokens`. Only the pipeline differs.
+- Baseline outputs are immutable after tag `baseline-v1`. Treatment results are compared against that tag only.
+- Run IDs include the phase: `YYYYMMDD-HHMM-p1-baseline`, `...-p2-treatment-full`, `...-p2-abl-nomm`.
+- Every run records cost (`cost_summary.json`) and updates `docs/costs.md`; do a dry-run estimate first.
+- Judge (Kimi) prompts are versioned and hashed; the same judge prompt is used for both phases.

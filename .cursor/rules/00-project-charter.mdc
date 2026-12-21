@@ -1,0 +1,38 @@
+---
+description: Thesis charter, research objectives, and scope guard. Applies to every task.
+alwaysApply: true
+---
+
+# Project Charter
+
+**Thesis:** Hybrid Profile-Gap Analysis Framework for Personalized and Competency-Balanced LLM Interview Question Generation.
+
+**Core question:** Can a structured, profile-aware algorithmic pipeline measurably improve the **relevance**, **competency coverage**, and **non-redundancy** of LLM-generated interview questions compared with unstructured baseline generation?
+
+## The Four Research Objectives (RO)
+- **RO1 – Profile-Gap Analysis:** Extract structured JSON profiles from CVs and job descriptions (JDs). Compute a three-category gap matrix (STRENGTH match / PARTIAL match / GAP). Use the matrix to build targeted LLM prompts.
+- **RO2 – Diversity and Anti-Redundancy:** (a) Configurable competency-budget layer over five dimensions: Technical, Behavioural, Situational, Cultural/Motivational, Role-Specific. (b) Semantic redundancy layer using sentence embeddings and adaptive cosine-similarity thresholds.
+- **RO3 – Controlled Experiment:** Baseline vs. treatment question sets, compared on four metrics: relevance, competency coverage, redundancy rate, overall human preference.
+- **RO4 – Novel Contributions + Blind Human Evaluation:** (i) hybrid TF-IDF/LLM gap computation, (ii) adaptive similarity thresholds by competency type, (iii) competency-weighted Maximal Marginal Relevance (MMR). Measure their impact via a blind human evaluation study.
+
+## Scope Guard (strict)
+Before starting ANY task, state which RO(s) it serves, in one line: `Serves: RO1, RO4`.
+- If a task serves no RO, **do not do it**. Tell the user it is out of scope and ask whether to proceed.
+- Do NOT add: UI/frontends, auth, databases beyond what experiments need, deployment/infra, multi-language support, fine-tuning/training of LLMs, interview *answer* grading, speech/video, or generic "nice-to-have" features.
+- Do NOT refactor or optimise code that does not affect an RO or the reproducibility of an experiment.
+- Allowed supporting work: tests, data loaders, logging, evaluation tooling, annotation tooling for the blind study, documentation tracking (see other rules).
+- When ambiguous, choose the simplest design that satisfies the RO and is easiest to **ablate** (every novel component must be switchable on/off).
+
+## Audience Assumption
+Assume the reader (user, examiner, future contributor) has **no prior knowledge** of the domain. When introducing a concept (TF-IDF, cosine similarity, MMR, sentence embeddings, Cohen's kappa, etc.) for the first time in a doc, add a 1-2 sentence plain-language definition and why it matters to the RO. Prefer clear names over clever ones. Comment *why*, not just *what*.
+
+## Working Style
+- Act as a senior software engineer: small, reviewable changes; typed Python; tests for algorithms; no silent failures.
+- Never invent results, numbers, citations, or participant data. If a value has not been measured, write `TBD` and point to the experiment that will produce it.
+- Never claim an improvement unless an experiment output file supports it.
+
+## Models and Phases (see 09-phase-plan.mdc)
+- Generation: OpenAI. LLM-judging/classification: Kimi. Models pinned in `configs/models.yaml`.
+- Project order: Phase 0 foundations → **Phase 1 baseline (no treatment)** → **Phase 2 treatment** → Phase 3 comparison + human study.
+- Human ratings are the primary evidence; Kimi scores are secondary and must be validated against humans.
+- Cost and token rules in `08-cost-and-token-budget.mdc` apply to every task.

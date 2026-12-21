@@ -1,0 +1,35 @@
+---
+description: Track every API cost at every stage and keep token usage minimal.
+alwaysApply: true
+---
+
+# API Cost Tracking and Token Budget
+
+Providers: **OpenAI = generation (and extraction/gap LLM steps)**; **Kimi (Moonshot) = LLM-based judging and competency classification**. Exact model names live in `configs/models.yaml` (pin versions; never rely on "latest").
+
+## 1. Pricing (never from memory)
+- `configs/pricing.yaml`: per model `input_per_1m`, `cached_input_per_1m`, `output_per_1m`, `currency`, `source_url`, `retrieved_on`.
+- Fill it only from the provider's official pricing page (web search/fetch) or from the user. If unavailable, write `TBD` and ask the user. Re-check before each phase; record changes in the decision log.
+
+## 2. Logging (automatic, in the single LLM wrapper)
+Every call appends to `experiments/<run_id>/llm_calls.jsonl`: `timestamp, phase, stage, role (generation|extraction|gap|judge|classifier), arm, provider, model, prompt_hash, input_tokens, cached_tokens, output_tokens, cost_usd, latency_s, cache_hit, pair_id`. Cached hits cost $0 but are still logged (`cache_hit=true`). Embeddings run locally (sentence-transformers) and cost $0; log compute time only.
+Each run writes `cost_summary.json` (totals by role, arm, stage).
+
+## 3. Ledger and budgets
+- `docs/costs.md` is the cumulative ledger: `date | run_id | phase | stage | arm | calls | in tok | out tok | USD | cumulative USD | phase budget | remaining`. **Update it after every run that calls an API**, including pilots and failed runs.
+- `configs/budget.yaml`: USD cap per phase and per run. The wrapper **aborts** when a cap would be exceeded.
+- **Before any run:** do a dry run (count tokens, no API calls) and state: estimated calls, tokens, USD. Proceed without asking only if below the per-run cap; otherwise ask the user.
+- Also state in the reply: actual cost of this task and cumulative project cost.
+
+## 4. Keep tokens minimal (without biasing the comparison)
+- Develop on **tiny subsets** (5-10 pairs) → pilot (~10% of test) → full run. Never run the full set to debug.
+- **Cache** every call by (model, params, prompt hash); extract each CV/JD **once**, reuse across arms/ablations.
+- Use compact prompts: send extracted fields, not full documents, in treatment prompts; truncate boilerplate; no repeated instructions; JSON/structured output with a strict schema; set `max_tokens`; low temperature for extraction/judging.
+- Use cheap methods first: BM25/TF-IDF and local embeddings handle most gap decisions; call the LLM only for uncertain items (that is the hybrid design).
+- Batch multiple items per call where quality is unaffected (e.g. judge several questions per call), and use provider batch/cached-prompt features when available.
+- Regenerate only the under-filled competency, not the whole set. Cap retries (default 2).
+- Judge only what's needed: Kimi scores the test set and the human-eval subset, not dev iterations.
+- **Fairness guard:** do not starve the baseline. Baseline and treatment use the same model, temperature, `max_tokens` per question, and N final questions. Over-generation (candidate pool) in the treatment is allowed but its extra cost must be reported, not hidden.
+
+## 5. Report cost as a result
+`report.md` includes a cost section per phase: total USD and tokens, **cost per question set** for baseline vs treatment, and overhead of each treatment component. Table T8 / Figure F11 scripts (see figures rule) must read `cost_summary.json`.

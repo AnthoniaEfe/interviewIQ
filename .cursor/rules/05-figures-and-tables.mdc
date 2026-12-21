@@ -1,0 +1,30 @@
+---
+description: Figure/table scripts for the thesis - keep ready, render only on request.
+globs: analysis/**
+alwaysApply: false
+---
+
+# Figures and Tables
+
+**Policy:** Maintain ready-to-run scripts for the thesis visuals. **Do NOT run them or produce image/table outputs unless the user explicitly asks.** When code changes affect a visual's data source, update the script and note it in `analysis/README.md`.
+
+## Layout
+```
+analysis/
+  README.md            # catalogue: id | title | script | inputs | output | thesis section | status
+  figures/fig_<nn>_<slug>.py
+  tables/tbl_<nn>_<slug>.py
+  style.py             # shared matplotlib/seaborn style, colour map per variant
+  outputs/             # gitignored; filled only on request
+```
+Each script: takes `--run-id` (and `--out`), reads only from `experiments/<run_id>/` or `data/annotations/`, is deterministic, writes PNG/PDF (figures, 300 dpi, vector PDF preferred) and CSV + LaTeX (tables).
+
+## Catalogue to keep scripts for
+**Figures:** F1 pipeline architecture diagram (Mermaid/graphviz source) · F2 gap-matrix example heatmap · F3 competency distribution baseline vs treatment vs budget · F4 pairwise similarity histograms/heatmaps (redundancy) · F5 adaptive vs fixed threshold effect · F6 MMR λ sensitivity · F7 metric comparison with CIs (relevance, coverage, redundancy, preference) · F8 ablation bar/forest plot · F9 human preference win/tie/loss · F10 inter-rater agreement.
+**Tables:** T1 dataset summary · T2 config/hyperparameters · T3 gap label distribution by method (TF-IDF/LLM/hybrid) · T4 main results (mean ± SD, test, p, effect size, CI) · T5 ablation results · T6 rater agreement · T7 qualitative examples (baseline vs treatment).
+
+## Quality
+Label axes with units, readable fonts, colour-blind-safe palette, consistent variant colours, caption text stored in the script docstring. No chart without an interpretive sentence suggested for `report.md`.
+
+## Cost additions
+**T8** API cost summary per phase/arm (calls, tokens, USD, cost per question set) · **F11** quality vs cost per arm. Scripts read `experiments/<run_id>/cost_summary.json`; render only on request.

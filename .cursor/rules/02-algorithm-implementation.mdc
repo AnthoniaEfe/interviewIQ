@@ -1,0 +1,40 @@
+---
+description: Implementation constraints for the RO1, RO2 and RO4 algorithms.
+globs: src/**/*.py, configs/**/*.yaml, tests/**/*.py
+alwaysApply: false
+---
+
+# Algorithm Implementation Rules
+
+## RO1 – Profile-Gap Analysis
+- **Profile extraction:** CV and JD → validated JSON (pydantic). Fields at minimum: `skills[]` (name, category, level?, years?), `experience[]`, `education[]`, `responsibilities[]`, `domain`, `seniority`, `soft_skills[]`. Reject/repair invalid LLM JSON with a bounded retry; log failures, never swallow them.
+- **Gap matrix:** every JD requirement receives exactly one label: `STRENGTH` (candidate clearly meets), `PARTIAL` (related/adjacent/insufficient level), `GAP` (no evidence). Store the label, a 0-1 score, the evidence (CV snippet), and the method that produced it.
+- **Prompt construction:** treatment prompts must be built *from the matrix* (e.g. probe depth on strengths, explore transferability on partials, assess learning ability/fundamentals on gaps). The baseline prompt receives the same raw CV + JD text but **no matrix and no budget**.
+
+## RO4(i) – Hybrid TF-IDF/LLM gap computation
+- `TfidfGap`: lexical/similarity score per requirement (document the vectoriser params in config).
+- `LlmGap`: LLM judges semantic match with structured output.
+- `HybridGap`: documented combination rule (e.g. weighted score; LLM adjudicates only when TF-IDF is in an uncertainty band). Weights/bands are config values, not constants in code.
+- All three must be runnable independently for ablation.
+
+## RO2(a) – Competency budget
+- Five dimensions exactly: `technical, behavioural, situational, cultural_motivational, role_specific`.
+- Budget = configurable per-dimension target counts or proportions that sum to the question total. Validate this at config load.
+- Enforce by generating/selecting per dimension; if a dimension is under-filled, regenerate that dimension only (bounded retries) and log it.
+- Every question carries a `competency` label and a `target_requirement_id` (what gap-matrix row it addresses, if any).
+
+## RO2(b) + RO4(ii) – Redundancy with adaptive thresholds
+- Sentence embeddings (default `sentence-transformers`; model name in config) + cosine similarity.
+- **Fixed threshold** variant is the control; **adaptive** variant sets the threshold per competency type (e.g. technical questions may legitimately be closer in wording than behavioural ones). Thresholds are configurable and their derivation (hand-set vs calibrated on a dev split) must be recorded in ARCHITECTURE.md.
+- A question is rejected/replaced when its max similarity to any already-accepted question exceeds the threshold for its competency type.
+
+## RO4(iii) – Competency-weighted MMR
+- Standard MMR: `score = λ·relevance(q, profile/gap) − (1−λ)·max_sim(q, selected)`.
+- Competency-weighted variant: relevance is scaled by a weight derived from gap priority and remaining budget for the question's competency. Keep `λ` and weights in config.
+- Provide plain MMR and no-MMR (greedy/first-N) as ablation baselines.
+
+## General
+- Deterministic where possible: seed everything; cache LLM calls keyed by (model, params, prompt hash).
+- Type hints + docstrings stating which RO the function serves.
+- Each algorithm gets unit tests with tiny hand-built fixtures (no network calls in tests; mock the LLM).
+- No hidden global state; no magic numbers; all tunables in `configs/`.

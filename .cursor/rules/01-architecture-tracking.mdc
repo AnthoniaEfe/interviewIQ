@@ -1,0 +1,46 @@
+---
+description: Keep ARCHITECTURE.md and the project structure in sync with the code.
+alwaysApply: true
+---
+
+# Architecture Tracking
+
+Maintain `docs/ARCHITECTURE.md` as the single source of truth for how the system is built. **Update it in the same change** whenever you add, remove, rename, or change the contract of a module, data schema, config key, or pipeline stage.
+
+## Required contents of docs/ARCHITECTURE.md
+1. **Overview** – one paragraph in plain language + a Mermaid diagram of the end-to-end pipeline.
+2. **Module map** – table: `module path | responsibility | RO served | inputs | outputs | novel? (Y/N)`.
+3. **Data contracts** – JSON schemas (or pydantic model names) for: CandidateProfile, JobProfile, GapMatrix, CompetencyBudget, GeneratedQuestion, QuestionSet, EvaluationRecord.
+4. **Config reference** – every key in `configs/*.yaml`, its default, and what it controls.
+5. **Variants** – definition of `baseline`, `treatment`, and every ablation (e.g. `treatment-no-mmr`, `treatment-fixed-threshold`, `treatment-llm-only-gap`).
+6. **Decision log** – dated entries: decision, alternatives, reason, RO impact. Append only.
+7. **Change log** – dated one-liners.
+
+## Target layout (create lazily, do not scaffold empty dirs)
+```
+src/
+  profiling/      # CV/JD -> structured JSON profiles            (RO1)
+  gap/            # TF-IDF, LLM, hybrid gap computation, matrix  (RO1, RO4)
+  prompts/        # prompt builders: baseline + gap-aware        (RO1, RO3)
+  generation/     # LLM client wrapper, retries, caching         (RO1-3)
+  diversity/      # competency budget, redundancy, MMR           (RO2, RO4)
+  pipeline/       # baseline + treatment orchestration           (RO3)
+  evaluation/     # automatic metrics, stats                     (RO3, RO4)
+  humaneval/      # blinding, packet export, annotation import   (RO3, RO4)
+configs/          # YAML experiment + algorithm configs
+data/{raw,processed,annotations}/   # raw is read-only; anonymised only
+experiments/<run_id>/               # immutable outputs per run
+analysis/figures/ analysis/tables/  # ready-to-run scripts (see figures rule)
+tests/
+docs/{ARCHITECTURE.md,progress.md,report.md}
+```
+(Note: `progress.md` and `report.md` live at repo root or `docs/` – pick once, record it in the decision log, never duplicate.)
+
+## Rules
+- One responsibility per module; the pipeline layer wires things together, algorithms never call each other's internals.
+- Every novel algorithm lives behind an interface with a **baseline implementation** (e.g. `GapComputer` → `TfidfGap`, `LlmGap`, `HybridGap`; `Selector` → `GreedyBudget`, `MMR`, `CompetencyWeightedMMR`) so ablations are one config line.
+- All LLM calls go through a single wrapper in `generation/` (model name, temperature, seed, prompt hash, response, tokens, latency are logged).
+- At the end of any task that touched structure, print a short "Architecture delta" summary in your reply.
+
+## Cost artifacts (add to layout)
+`configs/models.yaml`, `configs/pricing.yaml`, `configs/budget.yaml`, `docs/costs.md`, and per-run `llm_calls.jsonl` + `cost_summary.json`. The LLM wrapper (`generation/`) owns cost logging and budget enforcement; document it in the module map.

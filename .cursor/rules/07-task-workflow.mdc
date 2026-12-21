@@ -1,0 +1,19 @@
+---
+description: Standard workflow every agent task must follow.
+alwaysApply: true
+---
+
+# Task Workflow Checklist
+
+1. **Scope check:** one line `Serves: RO#` (see charter). Out of scope → stop and ask.
+2. **Read first:** `docs/ARCHITECTURE.md`, `progress.md`, and the relevant config before changing code.
+3. **Plan briefly:** 3-6 bullets: files to touch, tests to add, expected effect on metrics.
+4. **Implement:** smallest change; config-driven; ablation-friendly; tests with mocked LLM.
+5. **Verify:** run unit tests/linters. Run experiments only when the task asks for it or the plan requires it (they cost API money) - state the estimated cost/calls first.
+6. **Document:** update `docs/ARCHITECTURE.md` if structure/contracts changed; update `progress.md` always; update `report.md` after any experiment or methodological change; keep figure/table scripts current (do not render them).
+7. **Reply summary:** what changed · RO served · files · tests · run IDs · what's next · any risk to validity.
+
+Never: fabricate data or results, silently change an evaluation metric or threshold after seeing results, mix baseline and treatment settings (model, temperature, N), or commit secrets (API keys go in `.env`, never in code or logs).
+
+## Cost step (added)
+Before any step that calls an API: dry-run token/cost estimate → compare with `configs/budget.yaml` → proceed or ask. After: update `docs/costs.md`, `progress.md`, and report actual + cumulative cost in the reply. State the phase (P0-P3) with the RO line: `Serves: RO3 | Phase 1`.

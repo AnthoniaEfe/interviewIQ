@@ -1,0 +1,32 @@
+---
+description: Metric definitions and statistical analysis for RO3/RO4.
+globs: src/evaluation/**, src/humaneval/**, analysis/**
+alwaysApply: false
+---
+
+# Evaluation and Analysis
+
+## Metrics (define once in `src/evaluation/metrics.py`; never redefine ad hoc)
+1. **Relevance** – (human) mean Likert 1-5 of how well each question fits the candidate/JD; (automatic, supporting) cosine similarity between question embedding and profile/requirement embeddings. Human score is primary.
+2. **Competency coverage** – (a) fraction of the 5 dimensions with ≥1 question, (b) L1 deviation from the target budget, (c) normalised Shannon entropy of competency distribution. Competency labels for *baseline* questions come from a fixed classifier (LLM or rubric) applied identically to both arms and validated against a human-labelled sample.
+3. **Redundancy rate** – share of question pairs within a set with cosine similarity ≥ threshold (report at several thresholds, incl. one threshold independent of the one used by the treatment) plus mean pairwise similarity. Evaluate with an embedding model/thresholds that are stated explicitly to avoid circularity; also report human-perceived redundancy.
+4. **Overall preference** – blind pairwise choice (baseline / treatment / tie); report win rate excluding and including ties.
+
+## Statistics
+- Paired design → paired t-test if differences ≈ normal, otherwise Wilcoxon signed-rank; sign test or binomial/exact test for preference.
+- Report effect sizes (Cohen's d / rank-biserial r) and **bootstrap 95% CIs** (seeded, ≥10,000 resamples).
+- Multiple comparisons: Holm-Bonferroni across the four primary metrics; ablations labelled as exploratory unless pre-registered.
+- Inter-rater reliability: Cohen's/Fleiss' kappa (categorical), weighted kappa or Krippendorff's alpha (ordinal Likert). Report before aggregating ratings; describe how disagreements are resolved.
+- Report N, exclusions, missing data, and per-pair variability. Include a power/sample-size note.
+- Check treatment effects aren't just from length: report mean question length and control for it where possible.
+
+## Analysis outputs
+Write `experiments/<run_id>/analysis/` with: `metrics_per_set.csv`, `summary.json`, `stats_tests.csv`, `agreement.csv`. The eval module only *reads* run outputs; it never calls generation.
+
+## Interpretation discipline
+For each metric: state hypothesis (H1: treatment > baseline, or < for redundancy), result, effect size, CI, and whether the finding supports the RO. Include negative/null results. Add a threats-to-validity note (LLM nondeterminism, rater bias, small N, synthetic data, embedding-model dependence, prompt sensitivity) to `report.md`.
+
+## LLM-judge (Kimi) validation
+- Kimi scores relevance/competency labels as a secondary, scalable signal. Validate on the human-rated subset: Spearman/weighted kappa vs human means; report bias (e.g. length, position). Use identical judge prompts, order-randomised, for both phases.
+- Never use Kimi scores alone to claim an improvement; the primary claim needs human evidence.
+- Compare Phase 1 vs Phase 2 on identical pairs (paired tests); report cost per set alongside quality.

@@ -1,0 +1,34 @@
+---
+description: Maintain progress.md and report.md after every task, phase, or experiment.
+alwaysApply: true
+---
+
+# progress.md and report.md
+
+## progress.md  (living tracker; update after EVERY meaningful task)
+Structure (keep this order):
+1. **Status snapshot** – date, current phase, % complete per RO (RO1-RO4), next 3 actions, blockers.
+2. **Objective checklist** – each RO broken into checkboxes (`[ ]`, `[~]`, `[x]`) with linked file/module and test status.
+3. **Phase log** – newest first: date, what was done, RO served, files touched, run IDs, outcome.
+4. **Open questions / risks** – with owner and date.
+5. **Experiment index** – table: `run_id | purpose | arms | N | status | report section`.
+
+Rules: edit in place, never delete history; mark something `[x]` only when code + tests (or the experiment) actually exist. Be honest about failures and dead ends.
+
+## report.md  (thesis-style narrative, written incrementally)
+Write in formal academic prose, third person/passive voice, with plain-language definitions of terms for non-expert readers. Skeleton:
+1. Abstract (fill last)  2. Introduction & motivation  3. Background / related work
+4. Methodology – 4.1 Profile extraction, 4.2 Gap analysis (incl. hybrid), 4.3 Competency budget, 4.4 Redundancy & adaptive thresholds, 4.5 Competency-weighted MMR, 4.6 Baseline & treatment, 4.7 Experimental design, 4.8 Human evaluation design
+5. Implementation  6. Results  7. Discussion  8. Threats to validity  9. Conclusion & future work  10. References  Appendix (prompts, schemas, configs).
+
+**After each experiment or phase run, append/update:**
+- Methodology deltas (what changed and why).
+- Results subsection: setup (run ID, config, N), metric table(s), statistical tests with effect sizes + CIs, 2-5 sentence interpretation tied to the RO.
+- Limitations noticed during that run.
+- Reference to the figure/table scripts that can reproduce visuals (do not generate them unless asked).
+
+Rules: numbers in the report must be traceable to a file in `experiments/` or `data/annotations/`; cite run IDs. Use `TBD` for unmeasured items. Do not overclaim—use "suggests"/"is consistent with" unless the test supports a stronger claim. Only cite references that you can verify; otherwise leave `[CITATION NEEDED: topic]`.
+
+## Additions
+- `progress.md` status snapshot also shows: current phase and gate status (P0-P3), cumulative API cost vs budget, and tags (`baseline-v1`, `treatment-v1`).
+- `report.md` adds: a Phase 1 (Baseline) results section written *before* Phase 2 starts, a Phase 2 (Treatment) results section, a Phase 1 vs 2 comparison section, and a Cost analysis section (USD, tokens, cost per question set, per-component overhead).
