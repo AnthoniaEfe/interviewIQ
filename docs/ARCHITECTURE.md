@@ -4,7 +4,7 @@
 
 ## Overview
 
-This repository implements a controlled experiment on interview-question generation. A *pipeline* is the sequence of steps that turns a CV and a job description into a scored question set. Phase 0 currently implements shared infrastructure (config loading and a single LLM wrapper), read-only download and loading of the source datasets, deterministic Djinni filtering plus anonymisation, reusable preprocessing utilities, SkillSpan conversion, and JobFit-JevBench pair joining. Later steps will pair Djinni records, then add profile extraction, gap analysis, question generation, diversity filtering, and evaluation. Every paid model call must go through `LLMClient.complete` so cost and cache behaviour stay identical across arms.
+This repository implements a controlled experiment on interview-question generation. A *pipeline* is the sequence of steps that turns a CV and a job description into a scored question set. Phase 0 currently implements shared infrastructure (config loading and a single LLM wrapper), read-only download and loading of the source datasets, deterministic Djinni filtering plus anonymisation, reusable preprocessing utilities, SkillSpan conversion, JobFit-JevBench pair joining, frozen Djinni CV–JD pairs, SkillSpan extractors, blinded gap-annotation packet tooling, and the metric, statistic, and competency-classifier code used later for RO2/RO3. Later steps will add profile extraction, gap analysis, question generation, diversity filtering, and evaluation. Every paid model call must go through `LLMClient.complete` so cost and cache behaviour stay identical across arms.
 
 A *dry run* counts tokens and estimates USD without calling a provider. A *cache* stores a previous answer keyed by model, decoding parameters (including `top_p`, `reasoning_effort`, JSON mode, and thinking), and a hash of the prompt, so an identical request is not paid for twice.
 
@@ -22,7 +22,11 @@ flowchart LR
   RAW --> JOBFIT[JobFit pair join]
   SKILL --> PROC
   JOBFIT --> PROC
-  PROC -.-> PROF[profiling - later]
+  PROC --> PAIRS[pair + group split]
+  PAIRS --> SPLITS[data/splits]
+  SPLITS --> GAPANN[gap annotation packets]
+  GAPANN --> LABELS[data/annotations/gap_labels.parquet]
+  PAIRS -.-> PROF[profiling - later]
   CV[CV] -.-> PROF
   JD[JD] -.-> PROF
   PROF -.-> GAP[gap matrix - later]
@@ -35,7 +39,7 @@ flowchart LR
 | module | responsibility | RO | inputs | outputs | novel |
 |---|---|---|---|---|---|
 | `src/qgen/config.py` | Load YAML configs; reject TBD values | RO3 | `configs/*.yaml`, `.env` | `AppConfig`, resolved role/provider/price/budget | N |
-| `src/qgen/llm/client.py` | Single LLM entry point, provider adapters, structured-output retries, `RunContext` | RO3 | role, messages, optional JSON schema | `CompletionResult`; run artifacts | N |
+| `src/qgen/llm/client.py` | Single LLM entry point, provider adapters, structured-output retries, `RunContext`. OpenAI requests send `max_completion_tokens`; GLM requests send `max_tokens`. | RO3 | role, messages, optional JSON schema | `CompletionResult`; run artifacts | N |
 | `src/qgen/llm/cache.py` | Disk cache keyed by `(model, params, prompt_hash)` | RO3 | cache key, response record | cached response or miss | N |
 | `src/qgen/llm/cost.py` | Price a call from `pricing.yaml`; append JSONL; write `cost_summary.json` | RO3 | token counts, prices, call metadata | `llm_calls.jsonl`, `cost_summary.json` | N |
 | `src/qgen/llm/budget.py` | Abort before a call would exceed per-run or phase USD caps | RO3 | estimate, spend so far, `budget.yaml` | allow / `BudgetExceededError` | N |
@@ -65,6 +69,31 @@ flowchart LR
 | `src/qgen/data/qa_preprocessing.py` | Funnel, distribution, PII, leakage, token-preview, and reproducibility checks | RO3 | processed artefacts and manifests | `preprocessing_qa.json`, audit CSV, freeze file | N |
 | `src/qgen/data/freeze.py` | Write and verify processed-file hashes | RO3 | processed paths | `PREPROCESSING_FREEZE.json` | N |
 | `scripts/qa_preprocessing.py` | Run preprocessing QA with no LLM calls and no pair construction | RO3 | processed artefacts | QA report inputs and freeze file | N |
+| `src/qgen/data/pairs.py` | Sample, embed, and select stratified strong/partial/weak CV–JD pairs | RO3 | processed Djinni tables, pairing config, local embeddings | pair table with tier and cosine similarity | N |
+| `src/qgen/data/splits.py` | Group split, gold/human-eval flags, manifest hash, and hash verification | RO3 | pair table, split sizes | `data/splits/pairs.parquet`, `manifest.json` | N |
+| `scripts/build_pairs.py` | Verify the preprocessing freeze, then write frozen pairs and splits | RO3 | processed Djinni + configs | split artefacts and printed counts | N |
+| `scripts/verify_splits.py` | Recompute the pair-id SHA-256 and fail on mismatch | RO3 | `data/splits/` | verification JSON | N |
+| `scripts/embed_texts.py` | Encode texts with the local filter embedding model | RO3 | text list, model name | `.npy` vectors | N |
+| `src/qgen/extraction/schema.py` | Shared `Extractor` interface, `Span` contract, and LLM JSON schema | RO1 | sentence mappings | typed spans | N |
+| `src/qgen/extraction/normalise.py` | Recover offsets, snap to tokens, drop invalid or duplicate spans | RO1 | raw spans + sentence text | cleaned spans | N |
+| `src/qgen/extraction/lexical.py` | Longest-match dictionary extractor from SkillSpan train only | RO1 | train lexicon, sentences | spans | N |
+| `src/qgen/extraction/ner.py` | Official SkillSpan JobBERT SKILL and/or KNOWLEDGE taggers; inference only | RO1 | sentences, public checkpoints, `tasks` | spans | N |
+| `src/qgen/extraction/llm_extractor.py` | Batched `gpt-6-luna` extractor with hashed prompt and schema validation | RO1 | sentences, `prompts/extract_skills_v1.md` | spans | N |
+| `src/qgen/extraction/hybrid.py` | Union of component extractors with same-type overlap resolution. Phase 0.5 records the JobBERT hybrid of `skill_ner` and `knowledge_ner`. | RO1 | component extractors | merged spans | N |
+| `src/qgen/evaluation/skillspan_eval.py` | Strict/relaxed span F1, token F1, bootstrap 95% CIs | RO1 | gold sentences, predictions | metrics CSV | N |
+| `scripts/eval_skillspan.py` | Run one SkillSpan variant. The recorded JobBERT hybrid needs no LLM. LLM paths dry-run unless `--live`. | RO1 | processed SkillSpan + configs | `experiments/<run_id>/` | N |
+| `scripts/ner_skillspan.py` | Helper interpreter entry point for one or both public NER checkpoints | RO1 | sentence texts, `--tasks` | span JSON | N |
+| `src/qgen/data/annotations.py` | Gap-annotation packets, import checks, Cohen's kappa, and adjudication | RO1 | gold pairs, extractor spans, completed packets | packets, `gap_labels.parquet`, agreement files | N |
+| `scripts/export_annotation_packets.py` | Dry-run gold JD extraction cost, then write blinded annotator packets | RO1 | frozen gold pairs, `configs/extraction.yaml` | packets, requirement cache | N |
+| `scripts/import_annotations.py` | Validate completed packets and write long-format labels | RO1 | completed JSONL/CSV packets | `data/annotations/gap_labels.parquet` | N |
+| `scripts/compute_agreement.py` | Kappa, percent agreement, confusion matrix, and disagreement file | RO1 | `gap_labels.parquet`, double-annotated pairs | agreement JSON/CSV | N |
+| `src/qgen/evaluation/metrics.py` | Pure relevance, coverage, redundancy, and preference functions | RO2, RO3 | labels, embeddings, similarity matrices, choices | metric scalars and reports | N |
+| `src/qgen/evaluation/stats.py` | Paired t / Wilcoxon, effect sizes, bootstrap CIs, Holm, kappa | RO3, RO4 | paired scores or categorical labels | test results and intervals | N |
+| `src/qgen/evaluation/competency.py` | Five-dimension budget checks and batched GLM classifier | RO2, RO3 | `configs/competencies.yaml`, questions, `LLMClient` | competency labels and classifier scores | N |
+| `scripts/make_validation_questions.py` | Dry-run then, after approval, draft ~100 questions on 15–20 dev pairs | RO2, RO3 | dev pairs, `prompts/draft_generation.md` | human-labelling CSV with no model labels | N |
+| `scripts/classify_questions.py` | Order-randomised, hashed, batched classifier calls | RO2, RO3 | question table, `prompts/classify_competency_v1.md` | classifier labels | N |
+| `scripts/eval_classifier.py` | Accuracy, macro-F1, kappa, and confusion matrix vs human labels | RO2, RO3 | human labels + classifier labels | `classifier_eval.json`, confusion CSV | N |
+| `scripts/pilot_p0.py` | Phase 0 cost-logger pilot on ≤10 dev pairs; dry-run by default | RO3 | frozen dev pairs, draft and classifier prompts | `experiments/<run_id>/` snapshot, logs, metrics | N |
 
 ## Data contracts
 
@@ -128,6 +157,40 @@ The planned processed JD contract after approved Step B is: section columns (`re
 
 **PreprocessingQA** (`data/interim/preprocessing_qa.json`): funnel, distributions, PII scan, leakage, token preview, reproducibility, and gate checks.
 
+**PairRecord** (`data/splits/pairs.parquet`): `pair_id, cv_id, jd_id, cv_keyword, jd_keyword, primary_keyword, tier, similarity, cv_text, jd_text, group_id, split, gold, double_annotated, human_eval`. `pair_id` is `{cv_id}__{jd_id}`. `tier` is `strong`, `partial`, or `weak`. `split` is `dev` or `test`.
+
+**SplitManifest** (`data/splits/manifest.json`): `seed, embedding_model, n_pairs, pair_ids_sha256, pairs`. Each pair record stores ids, keywords, tier, split, similarity, and the gold/human-eval flags. `pair_ids_sha256` is SHA-256 over the sorted pair ids, one id per line.
+
+**Span** (in memory and `predictions.jsonl`): `text, start, end, type` with `type` in `{SKILL, KNOWLEDGE}` and `text == sentence[start:end]`.
+
+**SkillSpanPrediction** (`experiments/<run_id>/predictions.jsonl`): `id, text, gold, pred`.
+
+**SkillSpanMetrics** (`experiments/<run_id>/metrics.csv`): `match, label, precision, recall, f1, ci_low, ci_high`. `match` is `strict`, `relaxed`, or `token`. `label` is `overall`, `SKILL`, or `KNOWLEDGE`.
+
+**GapAnnotationPacket** (`data/annotations/packets/{annotator}_batchNN.{jsonl,csv}`): `pair_id, requirement_id, requirement_text, cv_text, label, evidence_span, added_by_annotator`. `label` is blank on export and later `STRENGTH`, `PARTIAL`, or `GAP`. Packets omit tier, split, extractor name, and any model prediction.
+
+**GapRequirement** (`data/annotations/gap_requirements.jsonl`, internal): `pair_id, requirement_id, requirement_text, jd_start, jd_end, jd_text_check`. This file is not given to annotators.
+
+**GapLabel** (`data/annotations/gap_labels.parquet`): long format `annotator_id, pair_id, requirement_id, label, evidence`.
+
+**GapAgreement** (`data/annotations/gap_agreement.json`): `annotator_a, annotator_b, n_double, percent_agreement, cohens_kappa, confusion_matrix, n_disagreements`. Disagreements are listed in `gap_adjudication.csv`.
+
+**CompetencyValidationQuestion** (`data/annotations/competency_validation_questions.csv`): `question_id, pair_id, question_text, jd_text, human_competency`. Model labels are not written to this file.
+
+**ClassifierScore** (`data/annotations/classifier_eval.json`): `n, accuracy, macro_f1, cohens_kappa, confusion_matrix`.
+
+### Metric definitions (Phase 0.7)
+
+These definitions live only in `src/qgen/evaluation/metrics.py`.
+
+- **Relevance (human, primary).** Mean of per-question Likert scores on a 1–5 scale for how well the question fits the candidate and job.
+- **Relevance (automatic, supporting).** Mean cosine similarity between each question embedding and a profile or requirement embedding. *Cosine similarity* is the cosine of the angle between two vectors; 1 means the same direction.
+- **Competency coverage.** Three scores over the five dimensions `technical`, `behavioural`, `situational`, `cultural_motivational`, `role_specific`: (a) the fraction of dimensions with at least one question; (b) L1 deviation from the target budget, `sum_i |count_i - target_i|`; (c) normalised Shannon entropy of the competency mix, `H / log(5)`. *Shannon entropy* is high when questions are spread across dimensions.
+- **Redundancy rate.** Share of unordered question pairs in a set whose cosine similarity is at least a stated threshold. Reported at several thresholds in `configs/competencies.yaml`, including `independent_threshold`, plus mean pairwise similarity. Evaluation embeddings must later use `embeddings.eval_model`, which is still TBD and must differ from the treatment filter model.
+- **Overall preference.** Blind pairwise choice among baseline, treatment, and tie. Win rate is reported excluding ties and including ties, where a tie counts as 0.5.
+
+Statistics in `src/qgen/evaluation/stats.py`: paired t-test or Wilcoxon signed-rank; Cohen's d or rank-biserial r; seeded bootstrap 95% CIs with at least 10,000 draws; Holm-Bonferroni across the primary metrics.
+
 Later contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudget`, `GeneratedQuestion`, `QuestionSet`, `EvaluationRecord`) remain TBD.
 
 ## Config reference
@@ -139,7 +202,7 @@ Later contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudge
 | `generation.provider` | `openai` | Provider used for question generation |
 | `generation.model` | `gpt-6-luna` | Pinned generation model name |
 | `generation.temperature` | `0.7` | Sampling temperature for generation |
-| `generation.max_tokens` | `TBD` | Max output tokens per generation call |
+| `generation.max_tokens` | `4096` | Max output tokens per generation call |
 | `generation.seed` | `42` | Seed passed to the provider when supported |
 | `generation.reasoning_effort` | `none` | Luna Chat Completions pin; default `medium` would add hidden reasoning tokens |
 | `extraction.provider` | `openai` | Provider for profile extraction |
@@ -157,7 +220,7 @@ Later contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudge
 | `classifier.model` | `glm-5.3-flash` | Pinned classifier model |
 | `classifier.temperature` | `0.0` | Classifier sampling temperature |
 | `classifier.top_p` | `0.95` | GLM recommended nucleus-sampling cutoff |
-| `classifier.max_tokens` | `TBD` | Max output tokens for classification |
+| `classifier.max_tokens` | `2048` | Max output tokens for classification, including billed thinking tokens |
 | `classifier.reasoning_effort` | `low` | Same pin as the judge |
 | `providers.openai.base_url` | `null` | `null` means the official OpenAI SDK endpoint |
 | `providers.openai.api_key_env` | `OPENAI_API_KEY` | Environment variable holding the OpenAI key |
@@ -166,7 +229,7 @@ Later contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudge
 | `providers.glm.api_key_env` | `ZAI_API_KEY` | Environment variable holding the Z.AI key |
 | `providers.glm.structured_output` | `json_object` | Z.AI JSON mode; local schema validation still runs |
 | `providers.glm.thinking` | `enabled` | GLM-5.3-Flash thinking cannot be disabled |
-| `embeddings.filter_model` | `TBD` | Local embedding model for the treatment redundancy filter |
+| `embeddings.filter_model` | `sentence-transformers/all-MiniLM-L6-v2` | Local embedding model for pairing and the later treatment redundancy filter |
 | `embeddings.eval_model` | `TBD` | Different embedding model used only for evaluation |
 
 Role `gap` is accepted by the wrapper and reuses the `extraction` settings, because rule 08 lists gap as an OpenAI LLM step and `models.yaml` has no separate gap block.
@@ -194,8 +257,9 @@ Prices retrieved 2026-12-22 from the official model/pricing pages.
 | key | default | controls |
 |---|---|---|
 | `currency` | `USD` | Currency of all caps |
-| `per_run_cap` | `TBD` | Hard USD ceiling for one run |
-| `phase_caps.p0` … `p3` | `TBD` | Hard USD ceiling per phase |
+| `per_run_cap` | `5` | Hard USD ceiling for one run |
+| `phase_caps.p0` | `5` | Hard USD ceiling for Phase 0 |
+| `phase_caps.p1` … `p3` | `10` | Hard USD ceiling for Phases 1–3 |
 | `retry_cap` | `2` | Max structured-output retries after the first attempt |
 
 ### `configs/data.yaml`
@@ -210,6 +274,10 @@ Prices retrieved 2026-12-22 from the official model/pricing pages.
 | `pairs.per_tier` | `100` | Pairs per strong/partial/weak tier |
 | `pairs.dev` | `100` | Dev split size |
 | `pairs.test` | `200` | Test split size |
+| `pairs.candidate_cvs_per_keyword` | `24` | CV candidates embedded per shared keyword |
+| `pairs.candidate_jds_per_keyword` | `40` | JD candidates embedded per keyword |
+| `pairs.strong_quantile` | `0.67` | Same-keyword similarity quantile for the strong tier |
+| `pairs.partial_low_quantile` | `0.33` | Same-keyword similarity quantile for the partial-tier floor |
 | `gold.n_pairs` | `100` | Gap gold-set size |
 | `gold.from_dev` | `40` | Gold pairs drawn from dev |
 | `gold.from_test` | `60` | Gold pairs drawn from test |
@@ -245,9 +313,52 @@ Length distributions were inspected on 2026-12-22; truncation caps remain TBD un
 | `source_candidates` | `data/interim/alias_candidates.csv` | Review file used to approve aliases |
 | `aliases` | `{}` until approval | Variant → canonical map used only in lexical matching |
 
+### `configs/extraction.yaml`
+
+| key | default | controls |
+|---|---|---|
+| `chosen_extractor` | `hybrid` | Extractor frozen after Phase 0.5; packet export refuses TBD |
+| `allowed_extractors` | `[lexical, ner, llm, hybrid]` | Names that may later be recorded as the choice |
+| `skill_model` | `jjzha/jobbert_skill_extraction` | Public SkillSpan SKILL token classifier |
+| `knowledge_model` | `jjzha/jobbert_knowledge_extraction` | Public SkillSpan KNOWLEDGE token classifier |
+| `hybrid_components` | `[skill_ner, knowledge_ner]` | JobBERT hybrid components. No LLM. |
+| `packet_seed` | `42` | Shuffle seed for annotator packet order |
+| `annotators` | `[A, B]` | A labels all gold pairs; B labels the double-annotated subset |
+| `batch_size` | `250` | Maximum rows per annotator packet |
+
+### `configs/competencies.yaml`
+
+| key | default | controls |
+|---|---|---|
+| `dimensions` | five RO2 names | Allowed competency labels |
+| `n_questions` | `10` | Starting set size for the budget; Phase 1 N is not frozen |
+| `budget.*` | `3/2/2/1/2` | Target count per dimension; must sum to `n_questions` |
+| `redundancy.eval_thresholds` | `[0.70, 0.75, 0.80, 0.85, 0.90]` | Thresholds reported by the redundancy metric |
+| `redundancy.independent_threshold` | `0.75` | Extra threshold independent of the later treatment filter |
+| `redundancy.treatment_fixed_threshold` | `TBD` | Treatment filter threshold; calibrated later on dev |
+| `classifier.prompt` | `prompts/classify_competency_v1.md` | Hashed classifier prompt |
+| `classifier.batch_size` | `8` | Questions per classifier call |
+| `classifier.seed` | `42` | Shuffle seed before batching |
+| `classifier.temperature` | `0.0` | Pinned classifier temperature |
+| `validation.n_pairs` | `17` | Dev pairs used to draft validation questions |
+| `validation.questions_per_pair` | `6` | Draft questions per sampled pair |
+| `validation.seed` | `42` | Dev-pair sample seed |
+| `validation.draft_prompt` | `prompts/draft_generation.md` | Draft prompt; not the frozen baseline |
+| `pilot.n_pairs` | `10` | Phase 0.8 pilot size; hard-capped at 10 |
+| `pilot.questions_per_pair` | `6` | Draft questions per pilot pair |
+| `pilot.seed` | `42` | Pilot pair-sample seed |
+| `pilot.draft_prompt` | `prompts/draft_generation.md` | Same draft prompt as validation; not the Phase 1 baseline |
+
 ## Variants
 
-TBD. Baseline, treatment, and ablation arms will be defined when the generation pipelines are implemented in Phases 1–2.
+Phase 0.5 extractor variants:
+
+- `lexical`: train-only SkillSpan dictionary match.
+- `ner`: one `NerExtractor` that loads both JobBERT heads and concatenates their spans.
+- `llm`: batched `gpt-6-luna` extraction. Not run live.
+- `hybrid` (recorded choice): union of `skill_ner` (`jjzha/jobbert_skill_extraction`) and `knowledge_ner` (`jjzha/jobbert_knowledge_extraction`), with same-type overlap resolution. No LLM.
+
+Baseline, treatment, and generation ablation arms will be defined when the generation pipelines are implemented in Phases 1–2.
 
 ## Decision log
 
@@ -273,6 +384,21 @@ TBD. Baseline, treatment, and ablation arms will be defined when the generation 
 - 2026-12-22: SkillSpan conversion uses the official JSON splits and rebuilds text by joining tokens with a single space. Alternative: punctuation-aware detokenisation, or the CoNLL files. Reason: the space-join rule makes `text[start:end]` equal the joined span tokens for every span; JSON is the project's chosen evaluation format. An orphan test `I` tag is treated as a span start and counted. RO impact: later span F1 can use character offsets without changing official membership.
 - 2026-12-22: JobFit conversion joins official files and does not copy dataset-repository code. Text receives only encoding and whitespace fixes. Alternative: redact PII or reconstruct TF-IDF nearest pairs. Reason: the task allowed whitespace/encoding fixes and asked for a PII scan; the release stores no per-pair sampling flag. Original pair scores already lie on [0, 1], so the normalised copy equals the original. Inter-rater Spearman and quadratic weighted kappa are stored as a ceiling. RO impact: later JobFit checks can bootstrap over `cv_id` without changing official splits; processed text is not yet safe for LLM prompts.
 - 2026-12-22: Preprocessing QA uses MinHash LSH plus exact Jaccard for Djinni near-duplicates, and it locks processed hashes in `PREPROCESSING_FREEZE.json`. Alternative: full pairwise TF-IDF on 141,724 CVs, or skip a freeze until Step B. Reason: a dense similarity matrix is not practical at this size, and later scripts need a hash check now. The JobFit manifest no longer hashes itself, so repeated conversion is stable. RO impact: the preprocessing gate stays closed because PII hits remain and Step B is unapproved; pair construction did not start.
+- 2026-12-22: Pin `embeddings.filter_model` to `sentence-transformers/all-MiniLM-L6-v2`. Alternative: leave the key TBD, or use a larger local encoder. Reason: Phase 0.4 requires a named local sentence-transformers model, MiniLM is small enough to run on the candidate pools, and `eval_model` remains TBD so later evaluation can use a different encoder. RO impact: pairing similarity and the later redundancy filter share this model; evaluation must not reuse it.
+- 2026-12-22: Pair tiers are heuristic, not gold fit labels. Strong and partial pairs share `primary_keyword`; strong scores sit at or above the keyword's 0.67 same-keyword similarity quantile, and partial scores lie between the 0.33 and 0.67 quantiles. Weak pairs use different keywords and prefer lower cosine similarity. Each keyword receives 3 or 4 pairs per tier. Alternative: fixed cosine cut-offs, or random same-keyword pairing. Reason: Djinni has no CV–JD link, and quantile bands keep the three tiers ordered without inventing a universal similarity threshold. RO impact: later gap annotation must treat these tiers as sampling strata, not as STRENGTH/PARTIAL/GAP gold.
+- 2026-12-22: The frozen split hash is `a3ab68bcad2f3d0eb1cf1bf26a2dff07ecf921345dbd0c05bc423fafce5f6311`. Alternative: hash the parquet file bytes. Reason: the task asked for SHA-256 over sorted pair ids, which remains checkable from the manifest even if parquet serialisation changes. `scripts/verify_splits.py` recomputes the hash and fails on mismatch. Dev and test share no `cv_id` and no `jd_id`. Gold is 40 dev + 60 test pairs, with 30 test gold pairs flagged `double_annotated`. Human evaluation uses 50 test pairs that do not overlap the gold set. RO impact: Phase 1–3 must reuse this frozen membership.
+- 2026-12-22: Skill extraction NER uses the public SkillSpan checkpoints `jjzha/jobbert_skill_extraction` and `jjzha/jobbert_knowledge_extraction`. Alternative: skip NER, train a local model, or use a later community checkpoint. Reason: the task required a search for a public SkillSpan-trained model and forbade training without approval; the official NAACL 2022 JobBERT taggers are public and were trained for this label set. No model was trained. RO impact: the NER arm can be scored without a training run.
+- 2026-12-22: The SkillSpan extractor is **not selected yet**. On dev, NER strict overall F1 is 0.555 (95% CI 0.531–0.579) and lexical strict overall F1 is 0.205 (95% CI 0.185–0.225). Alternative: freeze NER now because it leads the two completed arms. Reason: LLM and hybrid have not been scored on dev, and the protocol selects the extractor on dev only after the planned variants are measured. Live LLM runs also need budget caps and user approval. RO impact: later profile extraction must not assume a frozen extractor until that choice is recorded.
+- 2026-12-22: Gap-annotation packets stay unexported while `configs/extraction.yaml` `chosen_extractor` is TBD. Alternative: export gold requirements with the current NER leader. Reason: Phase 0.5 has not frozen an extractor, and using NER now would silently invent that choice. Packet export also refuses live LLM/hybrid extraction until a later approval, and never assigns STRENGTH/PARTIAL/GAP with a model. RO impact: human gold labels wait on the extractor freeze; the packet, import, and agreement code can still be tested.
+- 2026-12-22: The competency classifier uses the pinned `classifier` role, currently Z.AI `glm-5.3-flash`, not Kimi. Alternative: restore Kimi as named in an earlier task note. Reason: Phase 0.1 already replaced Kimi with GLM, and the judge/classifier must stay different from the generator. Temperature stays 0.0. RO impact: classifier validation will use GLM; humans remain the gold labels.
+- 2026-12-22: Validation-question generation stays dry-run until the user approves cost and until `generation.max_tokens` and budget caps are filled. Alternative: run the draft prompt immediately. Reason: the task required a cost estimate and an explicit ask before any paid call. The draft prompt is not the frozen Phase 1 baseline. RO impact: classifier accuracy remains TBD until humans label the questions.
+- 2026-12-22: The Phase 0.8 pilot classifies with `glm-5.3-flash`, not Kimi. Alternative: call Kimi as named in the task. Reason: Phase 0.1 pinned the classifier role to GLM. RO impact: the cost-logger pilot, once live, will exercise OpenAI generation and GLM classification.
+- 2026-12-23: Set `generation.max_tokens` to 4096 and `classifier.max_tokens` to 1024. Alternative: also change classifier temperature to 0.1 or rename the provider to `zai`. Reason: the user asked to set those two max_tokens values; classifier temperature stays pinned at 0.0 and the provider key remains `glm` with the Z.AI endpoint. RO impact: live generation and classification can now pass the config check; extraction and judge caps remain TBD.
+- 2026-12-23: OpenAI Chat Completions now send `max_completion_tokens`; GLM still sends `max_tokens`. Alternative: send `max_tokens` to both providers, or send `max_completion_tokens` to both. Reason: live run `20261223-001351-p0-pilot-live` received OpenAI error 400 because `gpt-6-luna` rejects `max_tokens`. The second live attempt then completed one Luna generation call. RO impact: generation and later OpenAI extraction can call Luna; GLM judging still depends on a working Z.AI balance and endpoint.
+- 2026-12-23: Budget caps are filled at `per_run_cap=5` and `phase_caps={p0:5, p1:10, p2:10, p3:10}`. Alternative: leave caps TBD. Reason: a live `LLMClient` run cannot start while caps are unset. RO impact: Phase 0 paid calls are now bounded; the live pilot still stopped on Z.AI billing.
+- 2026-12-23: Raise `classifier.max_tokens` from 1024 to 2048. Alternative: keep 1024. Reason: the user requested 2048 after the completed Phase 0 pilot. Live run `20261223-002314-p0-pilot-live` used 1024 and no classifier call reached that cap (successful retries used 206–264 output tokens; failed first attempts used 219–540). The raise is headroom for GLM thinking tokens, not a measured truncation fix. RO impact: later classifier calls have a higher output ceiling; cache keys that include `max_tokens` will miss the 1024-cap cache; the refreshed dry-run upper bound is $0.03258585.
+- 2026-12-23: Leave `chosen_extractor` as TBD after a request to pin JobSpanBERT. Alternative: record `ner`, fine-tune `jjzha/jobspanbert-base-cased`, or adopt an unofficial third-party checkpoint. Reason: the linked Hugging Face model is a continuously pretrained encoder (`model_type: bert`, no `id2label`). Official SkillSpan token-classification heads remain `jjzha/jobbert_skill_extraction` and `jjzha/jobbert_knowledge_extraction`. Fine-tuning is out of scope without approval, and an unofficial checkpoint has no usable model card. No JobSpanBERT span-F1 was measured in this repository. RO impact: gold packets stay unexported; the existing NER scores remain the only local neural baseline.
+- 2026-12-23: Record `chosen_extractor: hybrid` as the union of `jjzha/jobbert_skill_extraction` and `jjzha/jobbert_knowledge_extraction`. Alternative: keep `ner`, which already loads both heads in one extractor, or wait for a live LLM hybrid. Reason: the user asked to use both public SkillSpan-trained models as a hybrid setting. The recorded hybrid runs the two heads as separate components, then merges spans. Live LLM extraction was not approved. On SkillSpan dev, hybrid strict overall F1 is 0.592 (run `20261223-011635-p0-skillspan-hybrid-dev`) versus NER 0.555 (run `20261222-225453-p0-skillspan-ner-dev`). RO impact: gold packets can use this local extractor; LLM span F1 remains TBD; packets were not exported in this step.
 
 ## Change log
 
@@ -288,3 +414,13 @@ TBD. Baseline, treatment, and ablation arms will be defined when the generation 
 - 2026-12-22: Converted official SkillSpan JSON splits to offset JSONL, a train-only lexicon, a 50-sentence dev slice, and a manifest.
 - 2026-12-22: Joined official JobFit-JevBench pairs, labels, and splits into `jobfit_pairs.parquet`, with double-rater agreement saved as an evaluation ceiling.
 - 2026-12-22: Added preprocessing QA, a 50-row PII audit CSV, and `PREPROCESSING_FREEZE.json`. The preprocessing gate did not pass.
+- 2026-12-22: Built 300 stratified Djinni pairs, froze dev/test/gold/human-eval membership, and recorded manifest hash `a3ab68bcad2f3d0eb1cf1bf26a2dff07ecf921345dbd0c05bc423fafce5f6311`.
+- 2026-12-22: Added SkillSpan extractors and metrics. Lexical and NER were scored on dev; LLM and hybrid remain dry-run only.
+- 2026-12-22: Added gap-annotation packet export, import, agreement, and draft guidelines. Gold packets were not written because the extractor is still TBD.
+- 2026-12-22: Added competency config, metric/stat modules, classifier prompt, and validation scripts. Live validation-question generation was not run.
+- 2026-12-22: Added `scripts/pilot_p0.py` and `docs/phase0_plan.md`. The Phase 0 gate remains open after a dry-run only.
+- 2026-12-23: Filled `generation.max_tokens=4096` and `classifier.max_tokens=1024`.
+- 2026-12-23: OpenAI adapter sends `max_completion_tokens`. Live pilot `20261223-001528-p0-pilot-live` generated one pair, then stopped on Z.AI error 1113.
+- 2026-12-23: Completed Phase 0 live pilot `20261223-002314-p0-pilot-live` and cache re-run `20261223-002852-p0-pilot-cache`. Raised `classifier.max_tokens` to 2048.
+- 2026-12-23: Retried preprocessing PII QA. Counts unchanged; gate still failed. Left `chosen_extractor` TBD because JobSpanBERT is an encoder, not a released extraction head.
+- 2026-12-23: Recorded JobBERT hybrid as `chosen_extractor`. Hybrid SkillSpan dev run `20261223-011635-p0-skillspan-hybrid-dev` scored strict overall F1 0.592 at $0. Gold packets were not exported.

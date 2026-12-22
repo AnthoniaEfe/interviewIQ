@@ -1,6 +1,6 @@
 # Preprocessing QA report
 
-Serves: RO3 | Phase 0. Measured on 2026-12-22 by `scripts/qa_preprocessing.py`. No LLM calls. Pair construction (step 0.4) was not started.
+Serves: RO3 | Phase 0. First measured on 2026-12-22 by `scripts/qa_preprocessing.py`. Retried on 2026-12-23 with the same script. No LLM calls. Pair construction (step 0.4) was not started at the time of the first audit. A later Phase 0.4 run froze pairs in `data/splits/`. The 2026-12-23 retry reproduced the same PII counts and kept the processed freeze hashes unchanged.
 
 Machine-readable dump: `data/interim/preprocessing_qa.json`. Freeze file: `data/processed/PREPROCESSING_FREEZE.json`. Manual PII sample: `data/interim/pii_audit.csv`.
 
@@ -76,7 +76,7 @@ The required check is a regex scan of every processed text column. The gate requ
 | `jobfit.cv_text` (unique CVs) | 250 | 250 | 640 | EMAIL 249, URL 301, PHONE 89, MESSENGER 1 |
 | `jobfit.job_text` (unique jobs in pairs) | 403 | 403 | 1,596 | URL 1,308, PHONE 135, EMAIL 109, HANDLE 37, MESSENGER 7 |
 
-**Result: failed.** JobFit text was intentionally left unredacted in the previous conversion. SkillSpan still contains at least one real telephone number (`+45 8716 7629`) and several salary-range strings that the phone regex also matches. Djinni EMAIL and URL counts are 0. The remaining Djinni MESSENGER hits are regex matches such as `Signal-R`, `signal-slot`, and `Discord` followed by a bullet; they still count as hits under the current scanner.
+**Result: failed.** The 2026-12-23 retry found the same counts as the 2026-12-22 scan. JobFit text was intentionally left unredacted in the previous conversion. SkillSpan still contains at least one real telephone number (`+45 8716 7629`) and several salary-range strings that the phone regex also matches. Djinni EMAIL and URL counts are 0. The remaining Djinni MESSENGER hits are regex matches such as `signal-slot`, `signal-master`, and `discord` followed by a bullet; they still count as hits under the current scanner.
 
 A header-name heuristic found 0 Djinni or JobFit hits and 106 SkillSpan first lines such as `Financial Services`. That heuristic is reported separately and is not the official regex scan.
 
@@ -124,4 +124,4 @@ Treatment preview can count only fields that already exist (`primary_keyword`, `
 1. Regex PII scan is not 0, especially on JobFit and SkillSpan.
 2. Manual review of `data/interim/pii_audit.csv` is open.
 3. Djinni CV and JD Step B have not been approved or run.
-4. Pair construction and split freeze have not started.
+4. Pair construction and split freeze later completed, but that does not clear the PII, manual-audit, or Step B blockers.

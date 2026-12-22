@@ -41,6 +41,15 @@ djinni:
     - Technical Writing
     - Unity
   anonymise: true
-pairs: {total: 300, per_tier: 100, dev: 100, test: 200}
+pairs:
+  total: 300
+  per_tier: 100
+  dev: 100
+  test: 200
+  # Candidate pool embedded before tiering. Not the final pair count.
+  candidate_cvs_per_keyword: 24
+  candidate_jds_per_keyword: 40
+  strong_quantile: 0.67
+  partial_low_quantile: 0.33
 gold: {n_pairs: 100, from_dev: 40, from_test: 60, double_annotated: 30}
 human_eval: {n_pairs: 50}

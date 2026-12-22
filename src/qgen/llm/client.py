@@ -80,18 +80,24 @@ def build_chat_request(
     reasoning_effort: str | None = None,
     structured_output: str = "json_schema",
     thinking: str | None = None,
+    token_limit_field: str = "max_tokens",
 ) -> dict[str, Any]:
     """Build the Chat Completions payload from config-resolved decoding params.
 
     OpenAI structured output uses ``json_schema``. GLM uses ``json_object`` and
     relies on local schema validation. GLM thinking is sent in ``extra_body``
     because the OpenAI SDK does not treat ``thinking`` as a native field.
+    ``gpt-6-luna`` rejects ``max_tokens`` and requires ``max_completion_tokens``.
+    GLM keeps ``max_tokens``. The integer cap is the role value from config
+    (generation 4096, classifier 2048 as of 2026-12-23).
     """
+    if token_limit_field not in {"max_tokens", "max_completion_tokens"}:
+        raise ValueError(f"Unsupported token limit field: {token_limit_field}")
     request: dict[str, Any] = {
         "model": model,
         "messages": messages,
         "temperature": temperature,
-        "max_tokens": max_tokens,
+        token_limit_field: max_tokens,
     }
     if seed is not None:
         request["seed"] = seed
@@ -130,6 +136,7 @@ class OpenAICompatibleProvider:
         base_url: str | None,
         structured_output: str = "json_schema",
         thinking: str | None = None,
+        token_limit_field: str = "max_tokens",
     ) -> None:
         from openai import OpenAI
 
@@ -139,6 +146,7 @@ class OpenAICompatibleProvider:
         self._client = OpenAI(**kwargs)
         self.structured_output = structured_output
         self.thinking = thinking
+        self.token_limit_field = token_limit_field
 
     def complete(
         self,
@@ -163,6 +171,7 @@ class OpenAICompatibleProvider:
             reasoning_effort=reasoning_effort,
             structured_output=self.structured_output,
             thinking=self.thinking,
+            token_limit_field=self.token_limit_field,
         )
         try:
             raw = self._client.chat.completions.create(**request)
@@ -606,6 +615,9 @@ class LLMClient:
                 base_url=settings.base_url,
                 structured_output=settings.structured_output,
                 thinking=settings.thinking,
+                token_limit_field=(
+                    "max_completion_tokens" if provider_name == "openai" else "max_tokens"
+                ),
             )
         return self._live_providers[provider_name]
 

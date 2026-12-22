@@ -23,14 +23,19 @@ SCHEMA = {
 
 
 def test_repo_configs_raise_on_tbd() -> None:
-    """Production YAML still has TBD placeholders; using them must fail clearly."""
+    """Unset production placeholders must fail clearly; filled caps may load."""
     root = Path(__file__).resolve().parents[1]
     config = load_config(root)
+    assert config.role_settings("generation").max_tokens == 4096
+    assert config.role_settings("classifier").max_tokens == 2048
     with pytest.raises(ConfigError, match="TBD"):
-        config.role_settings("generation")
+        config.role_settings("extraction")
     with pytest.raises(ConfigError, match="TBD"):
-        config.budget()
-    # Models and prices are pinned; max_tokens and budget caps remain unset.
+        config.role_settings("judge")
+    budget = config.budget()
+    assert budget.per_run_cap == 5.0
+    assert budget.phase_caps["p0"] == 5.0
+    # Models and prices are pinned; extraction/judge max_tokens remain unset.
     assert config.models_raw["generation"]["model"] == "gpt-6-luna"
     assert config.models_raw["judge"]["model"] == "glm-5.3-flash"
     assert config.models_raw["judge"]["temperature"] == 0.0
@@ -298,6 +303,7 @@ def test_glm_request_uses_json_object_and_thinking() -> None:
     assert request["extra_body"] == {"thinking": {"type": "enabled"}}
     assert request["top_p"] == 0.95
     assert request["reasoning_effort"] == "low"
+    assert request["max_tokens"] == 32
     assert "seed" not in request
 
 
@@ -318,3 +324,16 @@ def test_openai_request_uses_json_schema() -> None:
     assert request["reasoning_effort"] == "none"
     assert "extra_body" not in request
     assert "top_p" not in request
+    luna = build_chat_request(
+        model="gpt-6-luna",
+        messages=MESSAGES,
+        temperature=0.7,
+        max_tokens=4096,
+        seed=42,
+        response_schema=SCHEMA,
+        reasoning_effort="none",
+        structured_output="json_schema",
+        token_limit_field="max_completion_tokens",
+    )
+    assert luna["max_completion_tokens"] == 4096
+    assert "max_tokens" not in luna

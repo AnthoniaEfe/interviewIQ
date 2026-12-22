@@ -1,0 +1,55 @@
+seed: 42
+djinni:
+  min_cv_chars: 300
+  # Approved 2026-12-22 from the observed Primary Keyword values.
+  # Non-IT values left out: Artist, Design, HR, Lead Generation, Marketing, Other,
+  # Recruiter, Sales, SEO, Support. Missing CV keywords are dropped.
+  it_keywords:
+    - .NET
+    - Android
+    - Block-chain
+    - Business Analyst
+    - C++
+    - Data Analyst
+    - Data Engineer
+    - Data Science
+    - DevOps
+    - Flutter
+    - Golang
+    - iOS
+    - Java
+    - JavaScript
+    - Lead
+    - Node.js
+    - PHP
+    - Product Manager
+    - Product Owner
+    - Project Manager
+    - Python
+    - QA
+    - QA Automation
+    - React
+    - Ruby
+    - Rust
+    - Salesforce
+    - SAP
+    - Scala
+    - Scrum Master
+    - Security
+    - SQL
+    - Sysadmin
+    - Technical Writing
+    - Unity
+  anonymise: true
+pairs:
+  total: 300
+  per_tier: 100
+  dev: 100
+  test: 200
+  # Candidate pool embedded before tiering. Not the final pair count.
+  candidate_cvs_per_keyword: 24
+  candidate_jds_per_keyword: 40
+  strong_quantile: 0.67
+  partial_low_quantile: 0.33
+gold: {n_pairs: 100, from_dev: 40, from_test: 60, double_annotated: 30}
+human_eval: {n_pairs: 50}

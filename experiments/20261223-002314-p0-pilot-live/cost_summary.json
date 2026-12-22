@@ -1,0 +1,50 @@
+{
+  "run_id": "20261223-002314-p0-pilot-live",
+  "phase": "p0",
+  "totals": {
+    "calls": 30,
+    "cache_hits": 1,
+    "input_tokens": 29128,
+    "cached_tokens": 0,
+    "output_tokens": 7101,
+    "cost_usd": 0.007416100000000001
+  },
+  "by_role": {
+    "generation": {
+      "calls": 10,
+      "cache_hits": 1,
+      "input_tokens": 7408,
+      "cached_tokens": 0,
+      "output_tokens": 1757,
+      "cost_usd": 0.0014861
+    },
+    "classifier": {
+      "calls": 20,
+      "cache_hits": 0,
+      "input_tokens": 21720,
+      "cached_tokens": 0,
+      "output_tokens": 5344,
+      "cost_usd": 0.0059299999999999995
+    }
+  },
+  "by_arm": {
+    "draft-baseline": {
+      "calls": 30,
+      "cache_hits": 1,
+      "input_tokens": 29128,
+      "cached_tokens": 0,
+      "output_tokens": 7101,
+      "cost_usd": 0.007416100000000001
+    }
+  },
+  "by_stage": {
+    "pilot": {
+      "calls": 30,
+      "cache_hits": 1,
+      "input_tokens": 29128,
+      "cached_tokens": 0,
+      "output_tokens": 7101,
+      "cost_usd": 0.007416100000000001
+    }
+  }
+}

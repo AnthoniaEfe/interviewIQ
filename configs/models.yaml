@@ -1,11 +1,13 @@
 # Pin exact model names; never use "latest". Confirm from official docs before filling.
-# max_tokens remain TBD until N, prompt sizes, and output length are frozen.
+# generation.max_tokens was set by the user on 2026-12-23.
+# classifier.max_tokens was raised from 1024 to 2048 by the user on 2026-12-23.
+# extraction.max_tokens and judge.max_tokens remain TBD.
 # Luna Chat Completions supports function calling only with reasoning_effort: none.
 generation:
   provider: openai
   model: gpt-6-luna
   temperature: 0.7
-  max_tokens: TBD
+  max_tokens: 4096
   seed: 42
   reasoning_effort: none
 extraction:
@@ -26,7 +28,7 @@ classifier:
   model: glm-5.3-flash
   temperature: 0.0
   top_p: 0.95
-  max_tokens: TBD
+  max_tokens: 2048
   reasoning_effort: low
 providers:
   openai:
@@ -39,5 +41,7 @@ providers:
     structured_output: json_object
     thinking: enabled
 embeddings:
-  filter_model: TBD      # used by the treatment redundancy filter
+  # Local sentence-transformers model for pairing and the later redundancy filter.
+  # eval_model must stay a different model so evaluation is not circular.
+  filter_model: sentence-transformers/all-MiniLM-L6-v2
   eval_model: TBD        # DIFFERENT model used only for evaluation (avoid circularity)
