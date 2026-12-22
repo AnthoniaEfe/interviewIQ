@@ -68,7 +68,7 @@ SMOKE_CALLS = [
                 "content": "Reply with the single word: pong",
             }
         ],
-        pair_id="smoke-kimi-judge",
+        pair_id="smoke-glm-judge",
     ),
     DryRunCall(
         role="classifier",
@@ -79,7 +79,7 @@ SMOKE_CALLS = [
             }
         ],
         response_schema=SMOKE_SCHEMA,
-        pair_id="smoke-kimi-classifier",
+        pair_id="smoke-glm-classifier",
     ),
 ]
 
@@ -141,11 +141,11 @@ def _collect_config_blockers(config) -> list[str]:
         if is_unset(cap):
             blockers.append(f"budget.phase_caps.{phase} is TBD or missing")
     providers = config.models_raw.get("providers") or {}
-    kimi = providers.get("kimi") or {}
-    if is_unset(kimi.get("base_url")):
-        blockers.append("providers.kimi.base_url is TBD or missing")
-    if is_unset(kimi.get("api_key_env")):
-        blockers.append("providers.kimi.api_key_env is TBD or missing")
+    glm = providers.get("glm") or {}
+    if is_unset(glm.get("base_url")):
+        blockers.append("providers.glm.base_url is TBD or missing")
+    if is_unset(glm.get("api_key_env")):
+        blockers.append("providers.glm.api_key_env is TBD or missing")
     openai = providers.get("openai") or {}
     if is_unset(openai.get("api_key_env")):
         blockers.append("providers.openai.api_key_env is TBD or missing")

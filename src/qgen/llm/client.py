@@ -62,23 +62,83 @@ class Provider(Protocol):
         max_tokens: int,
         seed: int | None,
         response_schema: Mapping[str, Any] | None,
+        top_p: float | None = None,
+        reasoning_effort: str | None = None,
     ) -> ProviderResponse:
         ...
 
 
-class OpenAICompatibleProvider:
-    """Adapter for OpenAI and for Kimi, which exposes an OpenAI-compatible API.
+def build_chat_request(
+    *,
+    model: str,
+    messages: list[dict[str, Any]],
+    temperature: float,
+    max_tokens: int,
+    seed: int | None,
+    response_schema: Mapping[str, Any] | None,
+    top_p: float | None = None,
+    reasoning_effort: str | None = None,
+    structured_output: str = "json_schema",
+    thinking: str | None = None,
+) -> dict[str, Any]:
+    """Build the Chat Completions payload from config-resolved decoding params.
 
-    Base URL and API-key environment variable are read from configs/models.yaml.
+    OpenAI structured output uses ``json_schema``. GLM uses ``json_object`` and
+    relies on local schema validation. GLM thinking is sent in ``extra_body``
+    because the OpenAI SDK does not treat ``thinking`` as a native field.
+    """
+    request: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    if seed is not None:
+        request["seed"] = seed
+    if top_p is not None:
+        request["top_p"] = top_p
+    if reasoning_effort is not None:
+        request["reasoning_effort"] = reasoning_effort
+    if thinking:
+        request["extra_body"] = {"thinking": {"type": thinking}}
+    if response_schema is not None:
+        if structured_output == "json_object":
+            request["response_format"] = {"type": "json_object"}
+        else:
+            request["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "qgen_structured_output",
+                    "schema": dict(response_schema),
+                    "strict": True,
+                },
+            }
+    return request
+
+
+class OpenAICompatibleProvider:
+    """Adapter for OpenAI and for GLM on Z.AI, which exposes an OpenAI-compatible API.
+
+    Base URL, API-key environment variable, JSON mode, and thinking are read from
+    configs/models.yaml. Structured JSON is still validated locally.
     """
 
-    def __init__(self, *, api_key: str, base_url: str | None) -> None:
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        base_url: str | None,
+        structured_output: str = "json_schema",
+        thinking: str | None = None,
+    ) -> None:
         from openai import OpenAI
 
         kwargs: dict[str, Any] = {"api_key": api_key}
         if base_url:
             kwargs["base_url"] = base_url
         self._client = OpenAI(**kwargs)
+        self.structured_output = structured_output
+        self.thinking = thinking
 
     def complete(
         self,
@@ -89,32 +149,31 @@ class OpenAICompatibleProvider:
         max_tokens: int,
         seed: int | None,
         response_schema: Mapping[str, Any] | None,
+        top_p: float | None = None,
+        reasoning_effort: str | None = None,
     ) -> ProviderResponse:
-        request: dict[str, Any] = {
-            "model": model,
-            "messages": messages,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-        }
-        if seed is not None:
-            request["seed"] = seed
-        if response_schema is not None:
-            request["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "qgen_structured_output",
-                    "schema": dict(response_schema),
-                    "strict": True,
-                },
-            }
+        request = build_chat_request(
+            model=model,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            seed=seed,
+            response_schema=response_schema,
+            top_p=top_p,
+            reasoning_effort=reasoning_effort,
+            structured_output=self.structured_output,
+            thinking=self.thinking,
+        )
         try:
             raw = self._client.chat.completions.create(**request)
         except Exception as exc:
             # Some OpenAI-compatible servers reject json_schema. Fall back to json_object
             # and rely on local schema validation rather than failing the whole role.
             message = str(exc).lower()
-            schema_rejected = response_schema is not None and (
-                "json_schema" in message or "response_format" in message
+            schema_rejected = (
+                response_schema is not None
+                and self.structured_output != "json_object"
+                and ("json_schema" in message or "response_format" in message)
             )
             if not schema_rejected:
                 raise
@@ -277,10 +336,12 @@ class LLMClient:
         """Run one chat completion for ``role``.
 
         ``overrides`` may include ``temperature``, ``max_tokens``, ``seed``, and
-        ``pair_id``. Provider and model always come from config.
+        ``pair_id``. Provider, model, ``top_p``, and ``reasoning_effort`` always
+        come from config.
         """
         pair_id = overrides.pop("pair_id", None)
         settings = self.config.role_settings(role, overrides)
+        provider_cfg = self.config.provider_settings(settings.provider)
         hashed = prompt_hash(messages, response_schema)
         input_tokens = count_chat_tokens(settings.model, messages)
         price = self.config.model_price(settings.model)
@@ -308,6 +369,10 @@ class LLMClient:
             "temperature": settings.temperature,
             "max_tokens": settings.max_tokens,
             "seed": settings.seed,
+            "top_p": settings.top_p,
+            "reasoning_effort": settings.reasoning_effort,
+            "structured_output": provider_cfg.structured_output,
+            "thinking": provider_cfg.thinking,
             "response_schema": dict(response_schema) if response_schema is not None else None,
         }
         key = cache_key(settings.model, params, hashed)
@@ -342,6 +407,8 @@ class LLMClient:
                     max_tokens=settings.max_tokens,
                     seed=settings.seed,
                     response_schema=response_schema,
+                    top_p=settings.top_p,
+                    reasoning_effort=settings.reasoning_effort,
                 )
             except Exception as exc:
                 latency = time.perf_counter() - started
@@ -535,7 +602,10 @@ class LLMClient:
                     "Set it in .env; never put API keys in code or logs."
                 )
             self._live_providers[provider_name] = OpenAICompatibleProvider(
-                api_key=api_key, base_url=settings.base_url
+                api_key=api_key,
+                base_url=settings.base_url,
+                structured_output=settings.structured_output,
+                thinking=settings.thinking,
             )
         return self._live_providers[provider_name]
 

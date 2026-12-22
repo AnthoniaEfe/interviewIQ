@@ -34,4 +34,4 @@ alwaysApply: false
 - Baseline outputs are immutable after tag `baseline-v1`. Treatment results are compared against that tag only.
 - Run IDs include the phase: `YYYYMMDD-HHMM-p1-baseline`, `...-p2-treatment-full`, `...-p2-abl-nomm`.
 - Every run records cost (`cost_summary.json`) and updates `docs/costs.md`; do a dry-run estimate first.
-- Judge (Kimi) prompts are versioned and hashed; the same judge prompt is used for both phases.
+- Judge (GLM) prompts are versioned and hashed; the same judge prompt is used for both phases.

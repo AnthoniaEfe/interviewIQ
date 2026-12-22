@@ -58,12 +58,35 @@ Job markdown characters: min 854, median 5,552, max 16,537.
 `overall_fit_score` on the 5,000 pairs: min 0, p25 0, median 0.25, p75 0.375, max 1, mean 0.237.
 
 ## Quirks
-- Pair construction (per the dataset card): 20 jobs per CV, half nearest by TF-IDF and half random, so labels are not all “no fit”. Measured median overall fit is still low (0.25).
-- Measured split sizes: train 175 CVs, val 25, test 25, calib 25. Test CVs do not appear in train, val, or calib. Train and val CV sets are disjoint. Jobs are shared across splits.
-- One of the 404 job files is unused in the 5,000 labelled pairs.
-- `cvs_double.jsonl` does not repeat every column present in `cvs.jsonl`.
-- Synthetic CVs still contain name-like and contact-like strings; later processing must not treat them as already safe for LLM prompts without checking the project anonymisation rule.
-- AGPL and third-party job-post rights are stricter than the MIT Djinni/SkillSpan licenses. Use here is research-only.
+- Pair construction (per the dataset README): 20 jobs per CV, half nearest by TF-IDF and half random, so labels are not all “no fit”. The release stores no per-pair nearest/random flag. Measured median overall fit is still low (0.25).
+- Measured split sizes: train 175 CVs, val 25, test 25, calib 25. The four CV sets are pairwise disjoint. Jobs are shared among train, val, and calib. Test jobs do not appear in the other splits.
+- One of the 404 job files is unused in the 5,000 labelled pairs: `jobs/xaira-therapeutics/20260915-biomedical-ai-research-engineer.md`.
+- `cvs_double.jsonl` and `jobs_double.jsonl` omit the `*_likely_llm_generated` fields present in the primary CV/job label files.
+- `questions.json` lists five ordinal criteria per question and maps those levels to 0, 0.25, 0.5, 0.75, 1. Measured pair scores already lie on [0, 1] but use a finer grid, including values such as 0.125 and 0.375. No pair score or confidence field is missing or null.
+- The 300 double-rated pairs are a subset of the test split (9–18 pairs on each of the 25 test CVs). The second rater is `claude-opus-5-5`.
+- Synthetic CVs still contain names, `example.com` emails, phones, and profile URLs. One CV uses the placeholder `[email protected]`. Job posts contain source URLs and some emails or phones. Later processing must not treat the text as already safe for LLM prompts.
+- AGPL and third-party job-post rights are stricter than the MIT Djinni/SkillSpan licenses. Use here is research-only. This project reads the released files and does not copy dataset-repository code.
 
 ## Intended use in this thesis
 Phase 2.1 aggregate fit check: compare a gap-derived score with JobFit pair labels, bootstrapping over CVs. Not a substitute for the Djinni generation experiment, and not a human gold set.
+
+## Preprocessing summary (2026-12-22)
+Measured by `scripts/prep_jobfit.py`. No LLM calls. Official splits were kept. No pairs were dropped. Inspect dump: `data/interim/jobfit_inspect.json`.
+
+Join keys are the relative paths `cv` and `job`. Every one of the 5,000 labels maps to exactly one split pair and one document file. Test still has 25 distinct CVs.
+
+Text rule: NFKC and mojibake repair, LF newlines, strip trailing spaces on each line, then strip the document. Markdown and job frontmatter are kept. PII was scanned and not rewritten. Regex hits with spaCy off: CVs 249 emails, 301 URLs, 89 phones, 1 messenger, plus 250 Markdown heading names and 1 `[email protected]` placeholder; jobs 109 emails, 1,309 URLs, 136 phones, 37 handles, 7 messengers. All 250 CVs and 404 jobs had at least one regex hit.
+
+Processed table: `data/processed/jobfit_pairs.parquet` (5,000 rows). Stored dimensions are `skills_match`, `experience_level_match`, `responsibilities_overlap`, `soft_skills_match`, and `overall_fit`, each with a 0–1 copy. Because the original scores already lie on [0, 1], the copy equals the original. Second-rater columns are filled on 300 rows. `is_tfidf_nearest_pair` is null for every row. Bootstrap grouping key: `cv_id`.
+
+Inter-rater agreement on the 300 double-rated pairs, from `data/processed/jobfit_agreement.json`. Quadratic weighted kappa uses the ordered unique scores observed for that dimension.
+
+| dimension | Spearman | quadratic weighted kappa | exact agreement | MAE |
+|---|---|---|---|---|
+| skills_match | 0.894 | 0.854 | 0.403 | 0.088 |
+| experience_level_match | 0.848 | 0.875 | 0.450 | 0.105 |
+| responsibilities_overlap | 0.851 | 0.769 | 0.307 | 0.103 |
+| soft_skills_match | 0.548 | 0.358 | 0.267 | 0.176 |
+| overall_fit | 0.858 | 0.816 | 0.360 | 0.085 |
+
+These agreement figures are the ceiling for any later method scored against the primary JobFit labels. Soft-skills agreement is clearly lower than the other stored dimensions. The labels remain LLM-judge scores, not human recruiter ratings.

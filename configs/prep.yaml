@@ -1,0 +1,37 @@
+# Preprocessing thresholds. Truncation caps stay TBD until a later freeze.
+# Length distributions inspected 2026-12-22 on processed Djinni tables:
+#   CV chars: min 161, median 810, p95 2368, max 7372 (n=141724)
+#   JD chars: min 78, median 1633, p95 3635, max 12611 (n=110091)
+#   CV tokens (gpt-6-luna / cl100k fallback, n=500 sample): median 153, p95 402, max 711
+#   JD tokens (same sample): median 290, p95 658, max 1370
+seed: 42
+language:
+  expected: en
+  min_confidence: 0.70
+text:
+  min_cv_chars: 300
+  max_cv_chars: TBD
+  min_jd_chars: TBD
+  max_jd_chars: TBD
+near_dup:
+  method: tfidf          # tfidf or minhash
+  threshold: 0.90        # starting value; not tuned on experimental outcomes
+  shingle_size: 3
+  minhash_permutations: 64
+truncation:
+  cv_max_tokens: TBD
+  jd_max_tokens: TBD
+# Approved aliases live in configs/skill_aliases.yaml after CSV review.
+# This starter map is unused by lexical_form unless a caller passes it explicitly.
+aliases:
+  js: javascript
+  node: node.js
+  nodejs: node.js
+  reactjs: react
+  csharp: c#
+  "c sharp": c#
+  golang: go
+  postgres: postgresql
+  k8s: kubernetes
+pii:
+  spacy_model: en_core_web_sm

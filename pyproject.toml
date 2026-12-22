@@ -9,6 +9,7 @@ dependencies = [
   "openai", "tiktoken",
   "datasets", "huggingface_hub",
   "sentence-transformers", "rank-bm25", "spacy", "seqeval",
+  "langdetect", "ftfy",
 ]
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]

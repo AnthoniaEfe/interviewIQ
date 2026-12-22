@@ -4,7 +4,7 @@ Serves: RO3 | Phase 0.1.
 
 A *token* is a sub-word unit that providers bill for. Counting tokens locally
 lets a dry run estimate cost before any request is sent. OpenAI encodings come
-from ``tiktoken``. If a model has no registered encoding (common for Kimi until
+from ``tiktoken``. If a model has no registered encoding (common for GLM until
 the name is pinned), the wrapper falls back to ``cl100k_base``. If the encoding
 files are not on disk and cannot be downloaded, a deterministic regex split is
 used so tests and dry runs never need the network. Live calls still prefer the
@@ -38,7 +38,7 @@ def encoding_for_model(model: str) -> tuple[tiktoken.Encoding | None, str]:
         encoding = tiktoken.encoding_for_model(model)
         return encoding, encoding.name
     except KeyError:
-        # Unknown model name (typical for a pinned Kimi id): use a common OpenAI encoding.
+        # Unknown model name (typical for a pinned GLM id): use a common OpenAI encoding.
         encoding = None
     except Exception:  # noqa: BLE001  # encoding files may be missing or download may fail
         encoding = None

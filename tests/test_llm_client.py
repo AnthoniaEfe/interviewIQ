@@ -30,6 +30,18 @@ def test_repo_configs_raise_on_tbd() -> None:
         config.role_settings("generation")
     with pytest.raises(ConfigError, match="TBD"):
         config.budget()
+    # Models and prices are pinned; max_tokens and budget caps remain unset.
+    assert config.models_raw["generation"]["model"] == "gpt-6-luna"
+    assert config.models_raw["judge"]["model"] == "glm-5.3-flash"
+    assert config.models_raw["judge"]["temperature"] == 0.0
+    assert config.models_raw["classifier"]["temperature"] == 0.0
+    assert config.model_price("gpt-6-luna").input_per_1m == 0.10
+    assert config.model_price("glm-5.3-flash").output_per_1m == 0.50
+    glm = config.provider_settings("glm")
+    assert glm.base_url == "https://api.z.ai/api/paas/v4"
+    assert glm.api_key_env == "ZAI_API_KEY"
+    assert glm.structured_output == "json_object"
+    assert glm.thinking == "enabled"
 
 
 def test_complete_logs_required_fields(client_bundle) -> None:
@@ -91,14 +103,27 @@ def test_cache_hit_costs_zero_and_skips_provider(client_bundle) -> None:
     assert rows[1]["cost_usd"] == 0.0
 
 
-def test_kimi_role_uses_kimi_provider(client_bundle) -> None:
+def test_glm_role_uses_glm_provider(client_bundle) -> None:
     client, run, providers, _ = client_bundle
     result = client.complete("judge", MESSAGES)
     run.close()
-    assert result.provider == "kimi"
+    assert result.provider == "glm"
     assert result.model == "test-judge"
-    assert len(providers["kimi"].calls) == 1
+    assert len(providers["glm"].calls) == 1
     assert providers["openai"].calls == []
+    call = providers["glm"].calls[0]
+    assert call["temperature"] == 0.0
+    assert call["top_p"] == 0.95
+    assert call["reasoning_effort"] == "low"
+
+
+def test_generation_passes_reasoning_effort_none(client_bundle) -> None:
+    client, run, providers, _ = client_bundle
+    client.complete("generation", MESSAGES)
+    run.close()
+    call = providers["openai"].calls[0]
+    assert call["reasoning_effort"] == "none"
+    assert call["top_p"] is None
 
 
 def test_budget_aborts_before_call(tmp_path: Path) -> None:
@@ -111,7 +136,7 @@ def test_budget_aborts_before_call(tmp_path: Path) -> None:
     client = LLMClient(
         run,
         config=config,
-        providers={"openai": fake, "kimi": fake},
+        providers={"openai": fake, "glm": fake},
         cache=LLMCache(root / ".cache" / "llm"),
     )
     with pytest.raises(BudgetExceededError, match="per_run_cap"):
@@ -127,7 +152,7 @@ def test_structured_output_retries_then_succeeds(project_root: Path) -> None:
     client = LLMClient(
         run,
         config=config,
-        providers={"openai": fake, "kimi": fake},
+        providers={"openai": fake, "glm": fake},
         cache=LLMCache(project_root / ".cache" / "llm"),
     )
     result = client.complete("extraction", MESSAGES, response_schema=SCHEMA)
@@ -149,7 +174,7 @@ def test_structured_output_fails_after_retry_cap(project_root: Path) -> None:
     client = LLMClient(
         run,
         config=config,
-        providers={"openai": fake, "kimi": fake},
+        providers={"openai": fake, "glm": fake},
         cache=LLMCache(project_root / ".cache" / "llm"),
     )
     with pytest.raises(StructuredOutputError):
@@ -195,6 +220,33 @@ def test_override_model_is_rejected(client_bundle) -> None:
     run.close()
 
 
+def test_override_reasoning_effort_is_rejected(client_bundle) -> None:
+    client, run, _, _ = client_bundle
+    with pytest.raises(ConfigError, match="not allowed"):
+        client.complete("generation", MESSAGES, reasoning_effort="high")
+    run.close()
+
+
+def test_cache_key_includes_top_p_and_reasoning_effort(project_root: Path) -> None:
+    """Changing a pinned decoding param must miss the cache, not reuse the old answer."""
+    from qgen.llm.cache import cache_key, prompt_hash
+
+    hashed = prompt_hash(MESSAGES)
+    base = {
+        "temperature": 0.0,
+        "max_tokens": 32,
+        "seed": None,
+        "top_p": 0.95,
+        "reasoning_effort": "low",
+        "structured_output": "json_object",
+        "thinking": "enabled",
+        "response_schema": None,
+    }
+    changed = dict(base)
+    changed["top_p"] = 0.8
+    assert cache_key("test-judge", base, hashed) != cache_key("test-judge", changed, hashed)
+
+
 def test_unknown_role_is_rejected(client_bundle) -> None:
     client, run, _, _ = client_bundle
     with pytest.raises(ConfigError, match="Unknown LLM role"):
@@ -224,3 +276,45 @@ def test_gap_role_uses_extraction_settings(project_root: Path) -> None:
     settings = config.role_settings("gap")
     assert settings.model == FILLED_MODELS["extraction"]["model"]
     assert settings.role == "gap"
+    assert settings.reasoning_effort == "none"
+
+
+def test_glm_request_uses_json_object_and_thinking() -> None:
+    from qgen.llm.client import build_chat_request
+
+    request = build_chat_request(
+        model="glm-5.3-flash",
+        messages=MESSAGES,
+        temperature=0.0,
+        max_tokens=32,
+        seed=None,
+        response_schema=SCHEMA,
+        top_p=0.95,
+        reasoning_effort="low",
+        structured_output="json_object",
+        thinking="enabled",
+    )
+    assert request["response_format"] == {"type": "json_object"}
+    assert request["extra_body"] == {"thinking": {"type": "enabled"}}
+    assert request["top_p"] == 0.95
+    assert request["reasoning_effort"] == "low"
+    assert "seed" not in request
+
+
+def test_openai_request_uses_json_schema() -> None:
+    from qgen.llm.client import build_chat_request
+
+    request = build_chat_request(
+        model="gpt-6-luna",
+        messages=MESSAGES,
+        temperature=0.0,
+        max_tokens=32,
+        seed=None,
+        response_schema=SCHEMA,
+        reasoning_effort="none",
+        structured_output="json_schema",
+    )
+    assert request["response_format"]["type"] == "json_schema"
+    assert request["reasoning_effort"] == "none"
+    assert "extra_body" not in request
+    assert "top_p" not in request

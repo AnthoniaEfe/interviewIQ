@@ -78,3 +78,24 @@ JSON tokens per sentence: train min 1 / median 14 / max 748; dev min 1 / median 
 
 ## Intended use in this thesis
 Phase 0.3 skill-extraction validation (span/token F1). Not a source of CVs, and not a CV–JD gap gold set.
+
+## Preprocessing summary (2026-12-22)
+Measured by `scripts/prep_skillspan.py` from the official JSON splits. No sentences were dropped, deduplicated, or filtered. No LLM calls. Inspect dump: `data/interim/skillspan_inspect.json`.
+
+JSON remains the conversion source. CoNLL sentence counts are still one higher for HOUSE train/dev and TECH test.
+
+| split | sentences | house | tech | tokens | SKILL spans | KNOWLEDGE spans | avg SKILL len | avg KNOWLEDGE len | duplicate extras |
+|---|---|---|---|---|---|---|---|---|---|
+| train | 4,800 | 1,667 | 3,133 | 93,453 | 2,221 | 2,969 | 4.53 | 1.87 | 848 |
+| dev | 3,174 | 1,018 | 2,156 | 40,057 | 1,070 | 1,093 | 4.55 | 1.84 | 563 |
+| test | 3,569 | 1,283 | 2,286 | 42,786 | 1,091 | 1,174 | 3.87 | 1.78 | 899 |
+
+Same-type spans do not nest, because BIO is flat. Cross-type nesting exists: a KNOWLEDGE span can sit inside a SKILL span (train 162, dev 49, test 17). Partial cross-type overlaps: train 2, dev 1, test 0. Tokens labelled in both layers: train 347, dev 106, test 34.
+
+The test split contains one orphan skill `I` tag (`testing` in “software testing and development”). Conversion treats that `I` as a span start, which is why test SKILL spans are 1,091 rather than the 1,090 `B` count on the data card above.
+
+Odd tokens include bullets (`•`, `\x95`), arrows (`☞`), control characters (`\x1a`), zero-width joiners, and mojibake apostrophes (`world\x92s`). They were kept.
+
+Detokenisation rule: join tokens with a single ASCII space. Example: `Senior QA Engineer ( m/f/d ) <ORGANIZATION>`. All 9,618 converted spans passed `text[start:end] == span text`.
+
+Outputs: `data/processed/skillspan_{train,dev,test}.jsonl`, train-only `skillspan_lexicon.json` (3,709 normalised entries), `skillspan_dev_slice50.jsonl` (seed 42), and `skillspan.manifest.json`.

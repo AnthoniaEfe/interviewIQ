@@ -102,7 +102,11 @@ def _as_int(value: Any, dotted_key: str) -> int:
 
 @dataclass(frozen=True)
 class RoleSettings:
-    """Resolved provider/model settings for one LLM role."""
+    """Resolved provider/model settings for one LLM role.
+
+    ``top_p`` is optional. ``reasoning_effort`` is pinned in models.yaml so the
+    same decoding policy is used for every call of that role.
+    """
 
     role: str
     provider: str
@@ -110,15 +114,23 @@ class RoleSettings:
     temperature: float
     max_tokens: int
     seed: int | None
+    top_p: float | None
+    reasoning_effort: str | None
 
 
 @dataclass(frozen=True)
 class ProviderSettings:
-    """How to reach one API provider. ``base_url`` may be None for the OpenAI default."""
+    """How to reach one API provider. ``base_url`` may be None for the OpenAI default.
+
+    ``structured_output`` is ``json_schema`` (OpenAI) or ``json_object`` (GLM).
+    ``thinking`` is ``enabled`` for GLM-5.3-Flash, which cannot turn thinking off.
+    """
 
     name: str
     base_url: str | None
     api_key_env: str
+    structured_output: str
+    thinking: str | None
 
 
 @dataclass(frozen=True)
@@ -185,14 +197,15 @@ class AppConfig:
         """Read provider/model/temperature/max_tokens for ``role`` from models.yaml.
 
         Overrides may replace temperature, max_tokens, or seed for one call, but
-        never the provider or model (those stay pinned for a fair comparison).
+        never the provider, model, ``top_p``, or ``reasoning_effort``. Those stay
+        pinned so baseline and treatment, and every judged item, share one policy.
         """
         canonical = self.resolve_role(role)
         block = self.models_raw.get(canonical)
         if not isinstance(block, dict):
             raise ConfigError(f"configs/models.yaml is missing a '{canonical}' mapping.")
         overrides = dict(overrides or {})
-        for forbidden in ("provider", "model"):
+        for forbidden in ("provider", "model", "top_p", "reasoning_effort"):
             if forbidden in overrides:
                 raise ConfigError(
                     f"Override '{forbidden}' is not allowed; pin it in configs/models.yaml."
@@ -209,6 +222,10 @@ class AppConfig:
         )
         seed_raw = overrides.get("seed", block.get("seed"))
         seed = None if is_unset(seed_raw) else _as_int(seed_raw, f"models.{canonical}.seed")
+        top_p_raw = block.get("top_p")
+        top_p = None if is_unset(top_p_raw) else _as_float(top_p_raw, f"models.{canonical}.top_p")
+        effort_raw = block.get("reasoning_effort")
+        reasoning_effort = None if is_unset(effort_raw) else str(effort_raw).strip()
         return RoleSettings(
             role=role,
             provider=provider,
@@ -216,6 +233,8 @@ class AppConfig:
             temperature=temperature,
             max_tokens=max_tokens,
             seed=seed,
+            top_p=top_p,
+            reasoning_effort=reasoning_effort,
         )
 
     def provider_settings(self, provider: str) -> ProviderSettings:
@@ -227,14 +246,32 @@ class AppConfig:
             raise ConfigError(f"providers.{provider} must be a mapping.")
         api_key_env = str(require_set(block.get("api_key_env"), f"providers.{provider}.api_key_env"))
         base_url_raw = block.get("base_url")
-        # OpenAI may use the SDK default endpoint (null). Kimi's URL is TBD until confirmed.
+        # OpenAI may use the SDK default endpoint (null). Other providers must pin a URL.
         if provider != "openai":
             base_url = str(require_set(base_url_raw, f"providers.{provider}.base_url"))
         elif is_unset(base_url_raw):
             base_url = None
         else:
             base_url = str(base_url_raw)
-        return ProviderSettings(name=provider, base_url=base_url, api_key_env=api_key_env)
+        structured_raw = block.get("structured_output")
+        if is_unset(structured_raw):
+            structured_output = "json_schema" if provider == "openai" else "json_object"
+        else:
+            structured_output = str(structured_raw).strip()
+        if structured_output not in {"json_schema", "json_object"}:
+            raise ConfigError(
+                f"providers.{provider}.structured_output must be json_schema or json_object, "
+                f"got {structured_output!r}."
+            )
+        thinking_raw = block.get("thinking")
+        thinking = None if is_unset(thinking_raw) else str(thinking_raw).strip()
+        return ProviderSettings(
+            name=provider,
+            base_url=base_url,
+            api_key_env=api_key_env,
+            structured_output=structured_output,
+            thinking=thinking,
+        )
 
     def model_price(self, model: str) -> ModelPrice:
         block = self.pricing_raw.get(model)

@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Phase Plan (follow in order; every task states its phase and RO)
 
-Models: generation = OpenAI; judging/classification = Kimi. Pin in `configs/models.yaml`.
+Models: generation/extraction/gap = OpenAI `gpt-6-luna`; judging/classification = Z.AI `glm-5.3-flash`. Pin in `configs/models.yaml`.
 Two kinds of "baseline" - keep them distinct:
 - **Pipeline baseline** (Phase 1): unstructured generation from raw CV + JD.
 - **Component baselines** (Phase 2): lexical-only, embedding-only, LLM-only gap computation; plain/no MMR; fixed threshold.
@@ -15,14 +15,14 @@ Two kinds of "baseline" - keep them distinct:
 0.2 Data cards for Djinni (CVs+JDs), SkillSpan, JobFit-JevBench. Filter, anonymise, build 300 stratified CV-JD pairs (strong/partial/weak). **Freeze dev / test / human-annotation splits.**
 0.3 Skill-extraction validation on SkillSpan (span/token F1; lexical vs NER vs LLM vs hybrid). Choose the extractor on dev.
 0.4 Gap gold-set guideline + annotation (~100 pairs, 30 double-annotated, kappa).
-0.5 Competency classifier (Kimi) + validation on ~100 human-labelled questions; define metric code (coverage, redundancy, relevance).
+0.5 Competency classifier (GLM) + validation on ~100 human-labelled questions; define metric code (coverage, redundancy, relevance).
 Gate: splits frozen, metrics code tested, cost logger verified on a pilot of ≤10 pairs.
 
 ## Phase 1 - Baseline (no treatment) (RO3)
 1.1 Freeze the baseline prompt (versioned, hashed): raw CV + JD → N questions. Fixed model, temperature, N, `max_tokens`.
 1.2 Pilot (≤10 pairs) → cost estimate → approval.
 1.3 Generate for all test pairs + human subset (plus small repeat subset, e.g. 3 seeds on 20 pairs, to quantify LLM nondeterminism).
-1.4 Compute automatic metrics + Kimi judge scores.
+1.4 Compute automatic metrics + GLM judge scores.
 1.5 Write the Baseline results section in `report.md`, update `progress.md` and `docs/costs.md`, tag git `baseline-v1`.
 **Gate:** baseline is frozen. Any change to the baseline prompt/model/params creates `baseline-v2` and requires a full re-run and re-report; never tune the baseline after seeing treatment results.
 
@@ -33,12 +33,12 @@ Gate: splits frozen, metrics code tested, cost logger verified on a pilot of ≤
 2.4 Redundancy layer: fixed vs adaptive thresholds, tuned on dev only.
 2.5 Competency-weighted MMR vs plain MMR vs none.
 2.6 Run the full treatment and ablation arms on the **same test pairs and settings as Phase 1**. Include arm "baseline + redundancy filter only" to separate the effect of filtering from the effect of profile-gap prompting.
-2.7 Automatic metrics + Kimi judge scores; write the Treatment results section; tag `treatment-v1`; update progress and costs.
+2.7 Automatic metrics + GLM judge scores; write the Treatment results section; tag `treatment-v1`; update progress and costs.
 
 ## Phase 3 - Comparison and human evaluation (RO3, RO4)
 3.1 Blind human study on the frozen Phase 1 vs Phase 2 outputs (human-annotation split).
 3.2 Paired statistics, effect sizes, bootstrap CIs, Holm correction; ablation analysis; cost-effectiveness.
-3.3 Validate Kimi judge against human ratings (agreement/correlation); humans are primary, Kimi secondary.
+3.3 Validate GLM judge against human ratings (agreement/correlation); humans are primary, GLM secondary.
 3.4 Final comparison, discussion, threats to validity in `report.md`. Figures/tables only on request.
 
 ## Rules

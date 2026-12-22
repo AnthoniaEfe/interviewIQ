@@ -32,7 +32,7 @@ Assume the reader (user, examiner, future contributor) has **no prior knowledge*
 - Never claim an improvement unless an experiment output file supports it.
 
 ## Models and Phases (see 09-phase-plan.mdc)
-- Generation: OpenAI. LLM-judging/classification: Kimi. Models pinned in `configs/models.yaml`.
+- Generation, extraction, and gap LLM steps: OpenAI `gpt-6-luna`. LLM-judging/classification: Z.AI `glm-5.3-flash`. Models pinned in `configs/models.yaml`.
 - Project order: Phase 0 foundations → **Phase 1 baseline (no treatment)** → **Phase 2 treatment** → Phase 3 comparison + human study.
-- Human ratings are the primary evidence; Kimi scores are secondary and must be validated against humans.
+- Human ratings are the primary evidence; GLM scores are secondary and must be validated against humans.
 - Cost and token rules in `08-cost-and-token-budget.mdc` apply to every task.

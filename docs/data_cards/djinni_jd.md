@@ -114,3 +114,25 @@ All 41 CV categories also appear on JDs. Four JD-only categories exist, each wit
 
 ## Intended use in this thesis
 Source of job descriptions for constructed CV–JD pairs (RO1) and baseline/treatment generation (RO3).
+
+## Cleaning and anonymisation (Phase 0.3)
+Measured from `data/processed/cleaning_report.json`. The same approved IT keyword list as the CV card was used. Raw files were not modified. No LLM calls.
+
+| filter | rows dropped |
+|---|---|
+| `not_it_keyword` | 31,806 |
+| **kept** | **110,091** of 141,897 |
+
+Processed columns: `id`, `jd_text`, `primary_keyword`, `experience_years`, `n_chars`, `source_id`. `jd_text` is `Position` plus `Long Description`. `Company Name` is not copied as a column; occurrences of that string in the text are replaced with `[COMPANY]` (24,529 kept JDs contain that placeholder). Email/URL/`@handle` patterns matched 0 remaining JD texts. `[NAME]` appears in 461 kept JDs. Residual unlabelled names remain a manual-audit item; see `data/processed/pii_audit_sample.jsonl`.
+
+## Step A inspection (raw table, 2026-12-22)
+Measured from `data/raw/djinni_jd/` by `scripts/prep_djinni_jd.py --inspect`. No rows were dropped. No LLM calls. Full tables: `data/interim/djinni_jd_inspect.json`. Anonymised examples: `data/interim/djinni_jd_inspect_examples.json`.
+
+- 141,897 rows, 141,897 unique `id` values. Exact duplicate `Long Description` texts: 0. Same `Company Name` + `Position`: 14,035 extra rows (possible reposts with changed text).
+- Description characters: min 51, median 1,629, p95 3,636, max 12,578. Combined `Position` + description tokens (`cl100k_base`): median 321, p95 701, p99 956, max 4,016.
+- Markup: 40 HTML-tag JDs, 63,214 Markdown-bold JDs, 79,771 JDs with bullet lines, 261 HTML-entity JDs.
+- Common headings include `Responsibilities:`, `Requirements:`, `**We offer:**`, `Will be a plus:`, and `Nice to have:`. 12,401 JDs had no inspect-lexicon heading.
+- `Long Description_lang` is `en` on every row. 11,238 descriptions contain Cyrillic. A seeded detector sample of 2,000 returned `en` 1,999 and `uk` 1. Non-IT keywords: 31,806.
+- A random 400-JD TF-IDF sample had maximum cosine 0.897 between two different SQL vacancies that share boilerplate, not identical text.
+
+Proposed rules (not applied; waiting for approval) are listed in the Step A reply: heading lexicon after markup strip, boilerplate exclusion from `jd_text_llm`, `jd_max_tokens=1536`, near-dup threshold `0.92`, plus company+title repost collapsing.

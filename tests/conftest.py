@@ -19,28 +19,43 @@ FILLED_MODELS = {
         "temperature": 0.7,
         "max_tokens": 32,
         "seed": 42,
+        "reasoning_effort": "none",
     },
     "extraction": {
         "provider": "openai",
         "model": "test-extract",
         "temperature": 0.0,
         "max_tokens": 32,
+        "reasoning_effort": "none",
     },
     "judge": {
-        "provider": "kimi",
+        "provider": "glm",
         "model": "test-judge",
         "temperature": 0.0,
+        "top_p": 0.95,
         "max_tokens": 32,
+        "reasoning_effort": "low",
     },
     "classifier": {
-        "provider": "kimi",
+        "provider": "glm",
         "model": "test-classify",
         "temperature": 0.0,
+        "top_p": 0.95,
         "max_tokens": 32,
+        "reasoning_effort": "low",
     },
     "providers": {
-        "openai": {"base_url": None, "api_key_env": "OPENAI_API_KEY"},
-        "kimi": {"base_url": "https://example.invalid/v1", "api_key_env": "KIMI_API_KEY"},
+        "openai": {
+            "base_url": None,
+            "api_key_env": "OPENAI_API_KEY",
+            "structured_output": "json_schema",
+        },
+        "glm": {
+            "base_url": "https://example.invalid/v1",
+            "api_key_env": "ZAI_API_KEY",
+            "structured_output": "json_object",
+            "thinking": "enabled",
+        },
     },
     "embeddings": {"filter_model": "unused", "eval_model": "unused"},
 }
@@ -89,7 +104,7 @@ FILLED_BUDGET = {
 
 
 class FakeProvider:
-    """Deterministic stand-in for OpenAI/Kimi. Records calls; never uses the network."""
+    """Deterministic stand-in for OpenAI/GLM. Records calls; never uses the network."""
 
     def __init__(self, replies: list[str] | None = None) -> None:
         self.replies = list(replies or ["ok"])
@@ -104,6 +119,8 @@ class FakeProvider:
         max_tokens: int,
         seed: int | None,
         response_schema: Any,
+        top_p: float | None = None,
+        reasoning_effort: str | None = None,
     ) -> ProviderResponse:
         self.calls.append(
             {
@@ -113,6 +130,8 @@ class FakeProvider:
                 "max_tokens": max_tokens,
                 "seed": seed,
                 "response_schema": response_schema,
+                "top_p": top_p,
+                "reasoning_effort": reasoning_effort,
             }
         )
         if not self.replies:
@@ -140,7 +159,7 @@ def project_root(tmp_path: Path) -> Path:
 def fake_providers() -> dict[str, FakeProvider]:
     return {
         "openai": FakeProvider(["hello from openai"]),
-        "kimi": FakeProvider(["hello from kimi"]),
+        "glm": FakeProvider(["hello from glm"]),
     }
 
 

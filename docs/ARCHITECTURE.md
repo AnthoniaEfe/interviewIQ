@@ -4,18 +4,25 @@
 
 ## Overview
 
-This repository implements a controlled experiment on interview-question generation. A *pipeline* is the sequence of steps that turns a CV and a job description into a scored question set. Phase 0 currently implements shared infrastructure (config loading and a single LLM wrapper) plus read-only download and loading of the source datasets. Later steps will anonymise and pair records, then add profile extraction, gap analysis, question generation, diversity filtering, and evaluation. Every paid model call must go through `LLMClient.complete` so cost and cache behaviour stay identical across arms.
+This repository implements a controlled experiment on interview-question generation. A *pipeline* is the sequence of steps that turns a CV and a job description into a scored question set. Phase 0 currently implements shared infrastructure (config loading and a single LLM wrapper), read-only download and loading of the source datasets, deterministic Djinni filtering plus anonymisation, reusable preprocessing utilities, SkillSpan conversion, and JobFit-JevBench pair joining. Later steps will pair Djinni records, then add profile extraction, gap analysis, question generation, diversity filtering, and evaluation. Every paid model call must go through `LLMClient.complete` so cost and cache behaviour stay identical across arms.
 
-A *dry run* counts tokens and estimates USD without calling a provider. A *cache* stores a previous answer keyed by model, decoding parameters, and a hash of the prompt, so an identical request is not paid for twice.
+A *dry run* counts tokens and estimates USD without calling a provider. A *cache* stores a previous answer keyed by model, decoding parameters (including `top_p`, `reasoning_effort`, JSON mode, and thinking), and a hash of the prompt, so an identical request is not paid for twice.
 
 ```mermaid
 flowchart LR
   CFG[configs/*.yaml] --> WRAP[LLMClient.complete]
   WRAP --> CACHE[(disk cache)]
-  WRAP --> PROV[OpenAI / Kimi adapters]
+  WRAP --> PROV[OpenAI / GLM adapters]
   WRAP --> LOG[experiments/run_id/llm_calls.jsonl]
   WRAP --> SUM[cost_summary.json]
-  RAW[data/raw loaders] -.-> PROF[profiling - later]
+  RAW[data/raw loaders] --> CLEAN[Djinni filter + anonymise]
+  CLEAN --> PROC[data/processed parquet]
+  PREP[prep utilities] -.-> CLEAN
+  RAW --> SKILL[SkillSpan convert]
+  RAW --> JOBFIT[JobFit pair join]
+  SKILL --> PROC
+  JOBFIT --> PROC
+  PROC -.-> PROF[profiling - later]
   CV[CV] -.-> PROF
   JD[JD] -.-> PROF
   PROF -.-> GAP[gap matrix - later]
@@ -35,7 +42,29 @@ flowchart LR
 | `src/qgen/llm/tokens.py` | Local token counts for dry-run and pre-call estimates | RO3 | model name, messages or text | integer token count | N |
 | `scripts/smoke_llm.py` | Dry-run (default) or live smoke, max 3 calls per provider | RO3 | configs, `.env` | printed estimate or live logs | N |
 | `src/qgen/data/loaders.py` | Read-only loaders for Djinni, SkillSpan, and JobFit raw files | RO1, RO3 | `data/raw/**` | dataframes, JSON rows, file lists | N |
+| `src/qgen/data/anonymise.py` | Deterministic PII redaction for emails, phones, URLs, handles, names, company literals | RO1, RO3 | raw text, optional company string | anonymised text | N |
+| `src/qgen/data/djinni.py` | Filter Djinni rows by IT keyword and CV length; write processed tables and audit sample | RO1, RO3 | raw Djinni tables, `configs/data.yaml` | processed parquet, `cleaning_report.json`, audit JSONL | N |
 | `scripts/download_data.py` | Fetch source datasets into `data/raw/` and mark them read-only | RO1, RO3 | Hugging Face / GitHub | immutable raw copies + `SOURCE.json` | N |
+| `scripts/clean_djinni.py` | Run Djinni cleaning with no LLM calls | RO1, RO3 | raw Djinni + `configs/data.yaml` | `data/processed/djinni_{cvs,jds}.parquet` | N |
+| `src/qgen/data/prep/text.py` | Unicode/mojibake repair, whitespace, HTML/Markdown strip, light and lexical forms | RO3 | raw text, optional aliases | cleaned or lexical string | N |
+| `src/qgen/data/prep/aliases.py` | Mine alias candidates, load approved aliases, apply them only for matching | RO1, RO4 | SkillSpan train, processed Djinni, review CSV | `alias_candidates.csv`, approved alias map | N |
+| `scripts/build_alias_candidates.py` | Write the alias review CSV; promote approved rows on request | RO1, RO4 | processed data + CSV approvals | candidate CSV, `configs/skill_aliases.yaml` | N |
+| `src/qgen/data/prep/lang.py` | Seeded language detection | RO3 | text, seed | `(lang, confidence)` | N |
+| `src/qgen/data/prep/dedupe.py` | Exact hash dedupe and TF-IDF/MinHash near-duplicate clusters | RO3 | records, threshold, method | kept rows and inspectable clusters | N |
+| `src/qgen/data/prep/pii.py` | Regex PII scrubbers plus spaCy PERSON when the model is installed | RO3 | text | scrubbed text, entity counts; audit scan | N |
+| `src/qgen/data/prep/tokens.py` | Token counts for budget estimates | RO3 | text, model name | integer token count | N |
+| `src/qgen/data/prep/manifest.py` | Preprocessing manifest with file hashes, config hash, git commit, step counts | RO3 | paths, config, step counts | manifest JSON | N |
+| `src/qgen/data/djinni_cv.py` | Inspect raw Djinni CVs (Step A); Step B preprocessing waits for approved thresholds | RO1, RO3 | raw CV table, `configs/prep.yaml` | `data/interim/djinni_cv_inspect.json` | N |
+| `scripts/prep_djinni_cv.py` | Run CV inspect and stop; refuse Step B until approval | RO1, RO3 | raw Djinni CVs | inspect JSON and anonymised examples | N |
+| `src/qgen/data/djinni_jd.py` | Inspect raw Djinni JDs (Step A); Step B preprocessing waits for approved rules | RO1, RO3 | raw JD table, `configs/prep.yaml` | `data/interim/djinni_jd_inspect.json` | N |
+| `scripts/prep_djinni_jd.py` | Run JD inspect and stop; refuse Step B until approval | RO1, RO3 | raw Djinni JDs | inspect JSON and anonymised examples | N |
+| `src/qgen/data/skillspan.py` | Inspect and convert official SkillSpan BIO sentences to character-offset spans | RO1 | `data/raw/skillspan/json/*.json` | processed JSONL, train lexicon, manifest | N |
+| `scripts/prep_skillspan.py` | Run SkillSpan inspect then conversion with no LLM calls | RO1 | official SkillSpan JSON | processed SkillSpan artefacts | N |
+| `src/qgen/data/jobfit.py` | Inspect JobFit-JevBench and join official pairs, labels, and splits | RO1, RO3 | `data/raw/jobfit_jevbench/` | `jobfit_pairs.parquet`, agreement JSON, manifest | N |
+| `scripts/prep_jobfit.py` | Run JobFit inspect then conversion with no LLM calls and no dataset-repo code | RO1, RO3 | official JobFit files | processed JobFit artefacts | N |
+| `src/qgen/data/qa_preprocessing.py` | Funnel, distribution, PII, leakage, token-preview, and reproducibility checks | RO3 | processed artefacts and manifests | `preprocessing_qa.json`, audit CSV, freeze file | N |
+| `src/qgen/data/freeze.py` | Write and verify processed-file hashes | RO3 | processed paths | `PREPROCESSING_FREEZE.json` | N |
+| `scripts/qa_preprocessing.py` | Run preprocessing QA with no LLM calls and no pair construction | RO3 | processed artefacts | QA report inputs and freeze file | N |
 
 ## Data contracts
 
@@ -61,7 +90,45 @@ Raw dataset contracts (Phase 0.2; details and measured counts live in `docs/data
 
 **JobFitPair** (`data/raw/jobfit_jevbench/labels/pairs.jsonl`): `cv, job, labeling_method`, plus `_score` and `_confidence` for each pairwise question. Splits are `{cv, job}` keys in `splits/*.jsonl`.
 
-Processed contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudget`, `GeneratedQuestion`, `QuestionSet`, `EvaluationRecord`) remain TBD.
+Processed Djinni contracts (Phase 0.3):
+
+**ProcessedCV** (`data/processed/djinni_cvs.parquet`): `id, cv_text, primary_keyword, experience_years, english_level, n_chars, source_id`.
+
+**ProcessedJD** (`data/processed/djinni_jds.parquet`): `id, jd_text, primary_keyword, experience_years, n_chars, source_id`. `jd_text` concatenates `Position` and `Long Description`. Company name is redacted in the text and is not stored as a column.
+
+**CleaningReport** (`data/processed/cleaning_report.json`): seed, filter parameters, raw/kept/dropped counts per table.
+
+**PiiAuditSample** (`data/processed/pii_audit_sample.jsonl`): 50 seeded records (`kind, id, source_id, primary_keyword, text`) for manual review.
+
+**DjinniCVInspectReport** (`data/interim/djinni_cv_inspect.json`): raw row counts, nulls, length and token quantiles, keyword/experience/English/`CV_lang` distributions, duplicate counts, a seeded language-detect sample, and anonymised short/long examples. Step A writes this report only.
+
+The planned processed CV contract after approved Step B is: `id, cv_id, cv_text_llm, cv_text_full, text_lexical, primary_keyword, keyword_consistency_flag, experience_years, seniority, english_level, n_chars, n_tokens, truncated`. That table is not written until the proposed filters are approved.
+
+**DjinniJDInspectReport** (`data/interim/djinni_jd_inspect.json`): raw schema, nulls, length and token quantiles, keyword/experience/English distributions, duplicate and repost counts, markup counts, heading-pattern frequencies, leftover non-IT/non-English counts, and 15 anonymised examples. Step A writes this report only.
+
+The planned processed JD contract after approved Step B is: section columns (`responsibilities`, `requirements`, `nice_to_have`, `benefits`, `company_blurb`, `other`), `jd_text_llm`, `text_lexical`, `primary_keyword`, `jd_id`, parsed experience/seniority, token counts, and `truncated`. That table is not written until the proposed rules are approved.
+
+**AliasCandidateRow** (`data/interim/alias_candidates.csv`): `canonical, variant, count, source, approved`. `approved` stays blank until manual review.
+
+**SkillAliases** (`configs/skill_aliases.yaml`): `aliases` maps an approved variant to its canonical form. Unapproved candidates are excluded.
+
+**ProcessedSkillSpanSentence** (`data/processed/skillspan_{train,dev,test}.jsonl`): `id, split, source, idx, tokens, text, spans`. Each span is `{start, end, text, type}` with `type` in `{SKILL, KNOWLEDGE}`. `start`/`end` are character offsets in `text`. Detokenisation joins tokens with a single ASCII space.
+
+**SkillSpanLexicon** (`data/processed/skillspan_lexicon.json`): normalised train span → `{type, count, skill_count, knowledge_count}`. Built from train only.
+
+**SkillSpanManifest** (`data/processed/skillspan.manifest.json`): input hashes, config hash, git commit, step counts, output hashes.
+
+**ProcessedJobFitPair** (`data/processed/jobfit_pairs.parquet`): `pair_id, cv_id, job_id, split, cv_text, job_text`, plus original and 0–1 copies of `skills_match`, `experience_level_match`, `responsibilities_overlap`, `soft_skills_match`, and `overall_fit`. Second-rater copies use the `_r2` suffix and are null when `is_double_rated` is false. `is_tfidf_nearest_pair` is null because the release does not store a per-pair sampling flag. `cv_id` is the bootstrap grouping key. Official splits are unchanged. Text receives encoding and whitespace fixes only; PII is scanned and left in place.
+
+**JobFitAgreement** (`data/processed/jobfit_agreement.json`): Spearman correlation, quadratic weighted kappa, exact agreement, and mean absolute error on the 300 double-rated pairs, per stored dimension. These figures are the ceiling for later methods scored against the primary JobFit labels.
+
+**JobFitManifest** (`data/processed/jobfit.manifest.json`): input hashes, config hash, git commit, step counts, output hashes, and the PII-scan summary. The manifest does not hash itself.
+
+**PreprocessingFreeze** (`data/processed/PREPROCESSING_FREEZE.json`): SHA-256 of each processed artefact. Later scripts must verify these hashes and fail on mismatch.
+
+**PreprocessingQA** (`data/interim/preprocessing_qa.json`): funnel, distributions, PII scan, leakage, token preview, reproducibility, and gate checks.
+
+Later contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudget`, `GeneratedQuestion`, `QuestionSet`, `EvaluationRecord`) remain TBD.
 
 ## Config reference
 
@@ -70,26 +137,35 @@ Processed contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyB
 | key | default | controls |
 |---|---|---|
 | `generation.provider` | `openai` | Provider used for question generation |
-| `generation.model` | `TBD` | Pinned generation model name; TBD blocks calls |
+| `generation.model` | `gpt-6-luna` | Pinned generation model name |
 | `generation.temperature` | `0.7` | Sampling temperature for generation |
 | `generation.max_tokens` | `TBD` | Max output tokens per generation call |
 | `generation.seed` | `42` | Seed passed to the provider when supported |
+| `generation.reasoning_effort` | `none` | Luna Chat Completions pin; default `medium` would add hidden reasoning tokens |
 | `extraction.provider` | `openai` | Provider for profile extraction |
-| `extraction.model` | `TBD` | Pinned extraction model |
+| `extraction.model` | `gpt-6-luna` | Pinned extraction model |
 | `extraction.temperature` | `0.0` | Extraction temperature |
 | `extraction.max_tokens` | `TBD` | Max output tokens for extraction |
-| `judge.provider` | `kimi` | Provider for LLM judging |
-| `judge.model` | `TBD` | Pinned judge model (must differ from the generator) |
-| `judge.temperature` | `0.0` | Judge temperature |
-| `judge.max_tokens` | `TBD` | Max output tokens for judging |
-| `classifier.provider` | `kimi` | Provider for competency classification |
-| `classifier.model` | `TBD` | Pinned classifier model |
-| `classifier.temperature` | `0.0` | Classifier temperature |
+| `extraction.reasoning_effort` | `none` | Required if extraction later uses Chat Completions function calling |
+| `judge.provider` | `glm` | Provider for LLM judging |
+| `judge.model` | `glm-5.3-flash` | Pinned judge model (must differ from the generator) |
+| `judge.temperature` | `0.0` | Judge sampling temperature |
+| `judge.top_p` | `0.95` | GLM recommended nucleus-sampling cutoff |
+| `judge.max_tokens` | `TBD` | Max output tokens for judging, including billed thinking tokens |
+| `judge.reasoning_effort` | `low` | Cost-control pin; vendor default is `max` |
+| `classifier.provider` | `glm` | Provider for competency classification |
+| `classifier.model` | `glm-5.3-flash` | Pinned classifier model |
+| `classifier.temperature` | `0.0` | Classifier sampling temperature |
+| `classifier.top_p` | `0.95` | GLM recommended nucleus-sampling cutoff |
 | `classifier.max_tokens` | `TBD` | Max output tokens for classification |
+| `classifier.reasoning_effort` | `low` | Same pin as the judge |
 | `providers.openai.base_url` | `null` | `null` means the official OpenAI SDK endpoint |
 | `providers.openai.api_key_env` | `OPENAI_API_KEY` | Environment variable holding the OpenAI key |
-| `providers.kimi.base_url` | `TBD` | OpenAI-compatible Kimi base URL |
-| `providers.kimi.api_key_env` | `KIMI_API_KEY` | Environment variable holding the Kimi key |
+| `providers.openai.structured_output` | `json_schema` | OpenAI Chat Completions JSON schema mode |
+| `providers.glm.base_url` | `https://api.z.ai/api/paas/v4` | OpenAI-compatible Z.AI base URL |
+| `providers.glm.api_key_env` | `ZAI_API_KEY` | Environment variable holding the Z.AI key |
+| `providers.glm.structured_output` | `json_object` | Z.AI JSON mode; local schema validation still runs |
+| `providers.glm.thinking` | `enabled` | GLM-5.3-Flash thinking cannot be disabled |
 | `embeddings.filter_model` | `TBD` | Local embedding model for the treatment redundancy filter |
 | `embeddings.eval_model` | `TBD` | Different embedding model used only for evaluation |
 
@@ -97,16 +173,21 @@ Role `gap` is accepted by the wrapper and reuses the `extraction` settings, beca
 
 ### `configs/pricing.yaml`
 
-Currently comment-only. Each pinned model must later have:
+Prices retrieved 2026-12-22 from the official model/pricing pages.
+
+| model | input_per_1m | cached_input_per_1m | output_per_1m | source_url |
+|---|---|---|---|---|
+| `gpt-6-luna` | `0.10` | `0.01` | `0.50` | `https://developers.openai.com/api/docs/models/gpt-6-luna` |
+| `glm-5.3-flash` | `0.15` | `0.03` | `0.50` | `https://docs.z.ai/guides/overview/pricing` |
 
 | key | default | controls |
 |---|---|---|
-| `<model>.input_per_1m` | `TBD` | USD per 1M uncached input tokens |
-| `<model>.cached_input_per_1m` | `TBD` | USD per 1M provider-cached input tokens |
-| `<model>.output_per_1m` | `TBD` | USD per 1M output tokens |
+| `<model>.input_per_1m` | see table | USD per 1M uncached input tokens |
+| `<model>.cached_input_per_1m` | see table | USD per 1M provider-cached input tokens |
+| `<model>.output_per_1m` | see table | USD per 1M output tokens, including GLM thinking tokens |
 | `<model>.currency` | `USD` | Currency label |
-| `<model>.source_url` | `TBD` | Official pricing page used |
-| `<model>.retrieved_on` | `TBD` | Date the prices were copied |
+| `<model>.source_url` | see table | Official pricing page used |
+| `<model>.retrieved_on` | `2026-12-22` | Date the prices were copied |
 
 ### `configs/budget.yaml`
 
@@ -123,7 +204,7 @@ Currently comment-only. Each pinned model must later have:
 |---|---|---|
 | `seed` | `42` | Global split/sampling seed |
 | `djinni.min_cv_chars` | `300` | Drop CVs shorter than this |
-| `djinni.it_keywords` | `TBD` | Primary Keyword values treated as IT roles |
+| `djinni.it_keywords` | 35 approved values | Primary Keyword values treated as IT roles |
 | `djinni.anonymise` | `true` | Strip personal identifiers before processed data |
 | `pairs.total` | `300` | Total CV–JD pairs |
 | `pairs.per_tier` | `100` | Pairs per strong/partial/weak tier |
@@ -134,6 +215,35 @@ Currently comment-only. Each pinned model must later have:
 | `gold.from_test` | `60` | Gold pairs drawn from test |
 | `gold.double_annotated` | `30` | Gold pairs labelled twice for agreement |
 | `human_eval.n_pairs` | `50` | Blind human-evaluation subset size |
+
+### `configs/prep.yaml`
+
+Length distributions were inspected on 2026-12-22; truncation caps remain TBD until they are frozen.
+
+| key | default | controls |
+|---|---|---|
+| `seed` | `42` | Seed for language detection and MinHash |
+| `language.expected` | `en` | Language kept by a later filter |
+| `language.min_confidence` | `0.70` | Minimum detector confidence |
+| `text.min_cv_chars` | `300` | Minimum CV length, aligned with `data.yaml` |
+| `text.max_cv_chars` | `TBD` | Optional CV length cap |
+| `text.min_jd_chars` | `TBD` | Optional JD minimum length |
+| `text.max_jd_chars` | `TBD` | Optional JD length cap |
+| `near_dup.method` | `tfidf` | `tfidf` cosine or `minhash` |
+| `near_dup.threshold` | `0.90` | Starting near-duplicate threshold; not tuned on results |
+| `near_dup.shingle_size` | `3` | Token shingle width for MinHash |
+| `near_dup.minhash_permutations` | `64` | MinHash signature length |
+| `truncation.cv_max_tokens` | `TBD` | CV truncation cap after length inspection |
+| `truncation.jd_max_tokens` | `TBD` | JD truncation cap after length inspection |
+| `aliases` | skill alias map | Legacy starter map; approved aliases now live in `configs/skill_aliases.yaml` |
+| `pii.spacy_model` | `en_core_web_sm` | spaCy model used for PERSON → `[NAME]` |
+
+### `configs/skill_aliases.yaml`
+
+| key | default | controls |
+|---|---|---|
+| `source_candidates` | `data/interim/alias_candidates.csv` | Review file used to approve aliases |
+| `aliases` | `{}` until approval | Variant → canonical map used only in lexical matching |
 
 ## Variants
 
@@ -148,8 +258,33 @@ TBD. Baseline, treatment, and ablation arms will be defined when the generation 
 - 2026-12-21: Role `gap` aliases `extraction` settings. Alternative: add a `gap:` block to `models.yaml`. Reason: the current YAML has no gap role, and gap LLM steps use OpenAI. RO impact: gap calls will share extraction model/params unless a later change splits them.
 - 2026-12-21: SkillSpan was downloaded from `https://github.com/kris927b/SkillSpan`. Alternative: wait for a user-supplied URL, or use the Hugging Face mirror `jjzha/skillspan`. Reason: the task asked for a GitHub URL that was not included; this is the official NAACL 2022 release and contains both JSON and CoNLL. RO impact: Phase 0.3 can validate extraction on the canonical files.
 - 2026-12-21: Raw downloads are stored under `data/raw/{djinni_cv,djinni_jd,skillspan,jobfit_jevbench}` and chmodded read-only. Alternative: keep Hugging Face cache layouts only. Reason: loaders need a stable local tree, and the protocol requires `data/raw/` to stay immutable. RO impact: later pairing cannot silently edit sources.
+- 2026-12-22: Pin OpenAI roles to `gpt-6-luna` and judge/classifier to Z.AI `glm-5.3-flash`. Alternative: keep a stronger OpenAI generator such as `gpt-6.2-sol`, or keep Kimi K3 as judge. Reason: the approved model arrangement keeps generation and judging on different providers and replaces Kimi with a lower-cost OpenAI-compatible judge. RO impact: baseline and treatment still share one generator; absolute question quality may be lower than a flagship generator; GLM scores remain secondary to human ratings.
+- 2026-12-22: GLM sampling is `temperature: 1`, `top_p: 0.95`, `reasoning_effort: low`, thinking enabled. Alternative: previous judge default `temperature: 0.0`, or vendor default `reasoning_effort: max`. Reason: Z.AI recommends temperature 1 and top_p 0.95; thinking cannot be disabled; `low` limits billed thinking tokens. RO impact: judge outputs are more variable than a temperature-0 setup; the same pins are used for every judged item.
+- 2026-12-22: Luna extraction/gap/generation Chat Completions calls use `reasoning_effort: none`. Alternative: vendor default `medium`. Reason: Chat Completions function calling for Luna requires `none`, and `medium` would add hidden reasoning tokens. RO impact: cost and decoding stay pinned and comparable across arms.
+- 2026-12-22: GLM judge/classifier temperature changed from `1` to `0.0` at the user's request. Alternative: keep Z.AI's recommended `temperature: 1`. Reason: the user asked for temperature 0. RO impact: intended to reduce judge/classifier sampling variation; Z.AI's OpenAI-compatible docs still list temperature as `(0, 1)` and state that `temperature = 0` is not applicable, so a live call may reject or remap this pin.
+- 2026-12-22: Pin 35 Djinni `Primary Keyword` values as IT roles after inspecting the raw tables and receiving user approval. Alternative: core engineering keywords only, or also include `Design` and `Support`. Reason: the approved list keeps software, QA, data, and closely related IT delivery roles while dropping sales, HR, marketing, and `Other`. RO impact: later pairing draws from 141,724 CVs and 110,091 JDs.
+- 2026-12-22: Person-name redaction uses labelled, honorific, and first-line header patterns only. Alternative: redact every capitalised two-token span. Reason: a global two-token rule replaced product names such as `Spring Boot`. RO impact: some unlabelled names may remain; the 50-record audit sample is required before LLM use.
+- 2026-12-22: Processed Djinni `id` is a SHA-256 prefix of the original id; `source_id` keeps the original id locally. Alternative: reuse the publisher UUID as `id`. Reason: the task asked to keep the original id only locally while exposing a processed identifier. RO impact: pairing can still join back to raw rows through `source_id`.
+- 2026-12-22: Near-duplicate detection uses an in-repo TF-IDF cosine (and optional MinHash) rather than scikit-learn. Alternative: `sklearn.feature_extraction.text.TfidfVectorizer`. Reason: scikit-learn was not installed in the environment and large wheel downloads failed; numpy was already available. RO impact: cluster inspection does not depend on an extra native package.
+- 2026-12-22: Truncation token caps in `configs/prep.yaml` stay TBD after length inspection. Alternative: freeze caps at the inspected p95. Reason: the task left caps TBD until distributions were inspected, and freezing them is a later decision. RO impact: later prompt builders must not assume a truncation length yet.
+- 2026-12-22: Djinni CV preprocessing is split into inspect-then-approve (Step A) and apply (Step B). Alternative: reuse the Phase 0.3 cleaner immediately. Reason: the current task requires showing raw distributions and waiting for approval of `it_keywords`, `min_cv_chars`, the token cap, and the near-dup threshold. RO impact: processed CV outputs stay unchanged until those values are approved.
+- 2026-12-22: Djinni JD preprocessing uses the same inspect-then-approve split. Alternative: section-split the Phase 0.3 JD table immediately. Reason: heading styles, reposts, and leftover mixed-language text had to be measured before rules were frozen. RO impact: processed JD outputs stay unchanged until the proposed section, boilerplate, token, and near-dup rules are approved.
+- 2026-12-22: Skill aliases require CSV approval before they enter `configs/skill_aliases.yaml`. Alternative: copy the starter `prep.yaml` alias map automatically. Reason: abbreviation mining can propose risky short forms such as `ts` or `k8`. Bare `go` is never rewritten, because it is also an English verb. RO impact: lexical matching stays unchanged until the review file is approved; LLM prompt text never receives alias rewrites.
+- 2026-12-22: SkillSpan conversion uses the official JSON splits and rebuilds text by joining tokens with a single space. Alternative: punctuation-aware detokenisation, or the CoNLL files. Reason: the space-join rule makes `text[start:end]` equal the joined span tokens for every span; JSON is the project's chosen evaluation format. An orphan test `I` tag is treated as a span start and counted. RO impact: later span F1 can use character offsets without changing official membership.
+- 2026-12-22: JobFit conversion joins official files and does not copy dataset-repository code. Text receives only encoding and whitespace fixes. Alternative: redact PII or reconstruct TF-IDF nearest pairs. Reason: the task allowed whitespace/encoding fixes and asked for a PII scan; the release stores no per-pair sampling flag. Original pair scores already lie on [0, 1], so the normalised copy equals the original. Inter-rater Spearman and quadratic weighted kappa are stored as a ceiling. RO impact: later JobFit checks can bootstrap over `cv_id` without changing official splits; processed text is not yet safe for LLM prompts.
+- 2026-12-22: Preprocessing QA uses MinHash LSH plus exact Jaccard for Djinni near-duplicates, and it locks processed hashes in `PREPROCESSING_FREEZE.json`. Alternative: full pairwise TF-IDF on 141,724 CVs, or skip a freeze until Step B. Reason: a dense similarity matrix is not practical at this size, and later scripts need a hash check now. The JobFit manifest no longer hashes itself, so repeated conversion is stable. RO impact: the preprocessing gate stays closed because PII hits remain and Step B is unapproved; pair construction did not start.
 
 ## Change log
 
 - 2026-12-21: Added config loader and LLM wrapper (`config.py`, `llm/*`), cost artifacts, budget guard, tests, and `scripts/smoke_llm.py`.
 - 2026-12-21: Added raw download/load path and data cards for Djinni CVs, Djinni JDs, SkillSpan, and JobFit-JevBench.
+- 2026-12-22: Pinned `gpt-6-luna` and `glm-5.3-flash`, filled official prices, and passed `top_p`, `reasoning_effort`, GLM thinking, and `json_object` through `LLMClient.complete`.
+- 2026-12-22: Set GLM judge and classifier temperature to `0.0`.
+- 2026-12-22: Added Djinni cleaning/anonymisation (`anonymise.py`, `djinni.py`, `scripts/clean_djinni.py`) and wrote processed CV/JD tables.
+- 2026-12-22: Added reusable prep utilities under `src/qgen/data/prep/` and `configs/prep.yaml`.
+- 2026-12-22: Added Djinni CV Step A inspection (`djinni_cv.py`, `scripts/prep_djinni_cv.py`). Step B is blocked pending threshold approval.
+- 2026-12-22: Added Djinni JD Step A inspection (`djinni_jd.py`, `scripts/prep_djinni_jd.py`). Step B is blocked pending rule approval.
+- 2026-12-22: Added skill-alias mining (`aliases.py`, `configs/skill_aliases.yaml`, `data/interim/alias_candidates.csv`). Approved map is still empty.
+- 2026-12-22: Converted official SkillSpan JSON splits to offset JSONL, a train-only lexicon, a 50-sentence dev slice, and a manifest.
+- 2026-12-22: Joined official JobFit-JevBench pairs, labels, and splits into `jobfit_pairs.parquet`, with double-rater agreement saved as an evaluation ceiling.
+- 2026-12-22: Added preprocessing QA, a 50-row PII audit CSV, and `PREPROCESSING_FREEZE.json`. The preprocessing gate did not pass.

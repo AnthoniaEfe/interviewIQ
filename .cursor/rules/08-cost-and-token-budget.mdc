@@ -5,7 +5,7 @@ alwaysApply: true
 
 # API Cost Tracking and Token Budget
 
-Providers: **OpenAI = generation (and extraction/gap LLM steps)**; **Kimi (Moonshot) = LLM-based judging and competency classification**. Exact model names live in `configs/models.yaml` (pin versions; never rely on "latest").
+Providers: **OpenAI `gpt-6-luna` = generation (and extraction/gap LLM steps)**; **Z.AI `glm-5.3-flash` = LLM-based judging and competency classification**. Exact model names live in `configs/models.yaml` (pin versions; never rely on "latest"). GLM judge/classifier sampling is pinned to `temperature: 0.0`, `top_p: 0.95`, and `reasoning_effort: low`.
 
 ## 1. Pricing (never from memory)
 - `configs/pricing.yaml`: per model `input_per_1m`, `cached_input_per_1m`, `output_per_1m`, `currency`, `source_url`, `retrieved_on`.
@@ -24,11 +24,11 @@ Each run writes `cost_summary.json` (totals by role, arm, stage).
 ## 4. Keep tokens minimal (without biasing the comparison)
 - Develop on **tiny subsets** (5-10 pairs) → pilot (~10% of test) → full run. Never run the full set to debug.
 - **Cache** every call by (model, params, prompt hash); extract each CV/JD **once**, reuse across arms/ablations.
-- Use compact prompts: send extracted fields, not full documents, in treatment prompts; truncate boilerplate; no repeated instructions; JSON/structured output with a strict schema; set `max_tokens`; low temperature for extraction/judging.
+- Use compact prompts: send extracted fields, not full documents, in treatment prompts; truncate boilerplate; no repeated instructions; JSON/structured output with a strict schema; set `max_tokens`; low temperature for extraction. GLM judge/classifier keep the pinned temperature 0.0 and top_p 0.95.
 - Use cheap methods first: BM25/TF-IDF and local embeddings handle most gap decisions; call the LLM only for uncertain items (that is the hybrid design).
 - Batch multiple items per call where quality is unaffected (e.g. judge several questions per call), and use provider batch/cached-prompt features when available.
 - Regenerate only the under-filled competency, not the whole set. Cap retries (default 2).
-- Judge only what's needed: Kimi scores the test set and the human-eval subset, not dev iterations.
+- Judge only what's needed: GLM scores the test set and the human-eval subset, not dev iterations.
 - **Fairness guard:** do not starve the baseline. Baseline and treatment use the same model, temperature, `max_tokens` per question, and N final questions. Over-generation (candidate pool) in the treatment is allowed but its extra cost must be reported, not hidden.
 
 ## 5. Report cost as a result

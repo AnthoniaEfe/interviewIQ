@@ -114,3 +114,31 @@ English Level: upper 78,146; intermediate 64,915; fluent 43,102; pre 18,197; bas
 
 ## Intended use in this thesis
 Source of candidate profiles for constructed CV–JD pairs (RO1) and the controlled generation experiment (RO3). Not used as a skill-span gold set.
+
+## Cleaning and anonymisation (Phase 0.3)
+Measured from `data/processed/cleaning_report.json` after `scripts/clean_djinni.py`. Raw files were not modified. No LLM calls.
+
+Approved IT `Primary Keyword` values (35): `.NET`, `Android`, `Block-chain`, `Business Analyst`, `C++`, `Data Analyst`, `Data Engineer`, `Data Science`, `DevOps`, `Flutter`, `Golang`, `iOS`, `Java`, `JavaScript`, `Lead`, `Node.js`, `PHP`, `Product Manager`, `Product Owner`, `Project Manager`, `Python`, `QA`, `QA Automation`, `React`, `Ruby`, `Rust`, `Salesforce`, `SAP`, `Scala`, `Scrum Master`, `Security`, `SQL`, `Sysadmin`, `Technical Writing`, `Unity`.
+
+Non-IT values dropped: `Artist`, `Design`, `HR`, `Lead Generation`, `Marketing`, `Other`, `Recruiter`, `Sales`, `SEO`, `Support`.
+
+| filter | rows dropped |
+|---|---|
+| `not_it_keyword` | 51,685 |
+| `below_min_cv_chars` (`min_cv_chars=300`, measured on raw `CV`) | 16,798 |
+| `missing_primary_keyword` | 43 |
+| **kept** | **141,724** of 210,250 |
+
+Processed columns: `id`, `cv_text`, `primary_keyword`, `experience_years`, `english_level`, `n_chars`, `source_id`. `source_id` is the original Djinni id and stays local. `n_chars` is the length of anonymised `cv_text`; some kept rows fall below 300 characters after URL/phone placeholders replace longer strings (minimum observed 161).
+
+Anonymisation is deterministic regex replacement (`[EMAIL]`, `[PHONE]`, `[URL]`, `[HANDLE]`, `[NAME]`). After processing, the email/URL/`@handle` patterns used here matched 0 remaining CV texts. `[NAME]` appears in 797 kept CVs. spaCy is not installed, so unlabelled names in the body of a CV may remain. A 50-record seeded audit sample (25 CVs + 25 JDs, seed 42) is at `data/processed/pii_audit_sample.jsonl` for manual review.
+
+## Step A inspection (raw table, 2026-12-22)
+Measured from `data/raw/djinni_cv/` by `scripts/prep_djinni_cv.py --inspect`. No rows were dropped. No LLM calls. Full tables: `data/interim/djinni_cv_inspect.json`. Anonymised examples: `data/interim/djinni_cv_inspect_examples.json`.
+
+- 210,250 rows, 210,250 unique `id` values, 0 exact duplicate `CV` texts (rate 0.0). Lexical-form hashes were also unique.
+- Token counts use `cl100k_base` because `gpt-6-luna` has no registered tiktoken mapping. CV tokens: min 3, median 155, p95 472, p99 644, max 1,792.
+- `CV_lang` is `en` on every row. A seeded detector sample of 2,000 CVs returned `en` 1,997, `fr` 2, `de` 1.
+- A random 400-CV TF-IDF sample had maximum off-diagonal cosine 0.439. A one-token synthetic rewrite scored 0.876, so a 0.90 near-dup cutoff would miss light edits.
+
+Proposed filters (not applied; waiting for approval): keep the previously approved 35 IT keywords; `min_cv_chars=300`; `cv_max_tokens=1024`; near-dup threshold `0.85`.
