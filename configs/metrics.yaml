@@ -1,0 +1,25 @@
+# Phase 1.5 automatic scoring of question sets.
+# Target budget is copied from configs/competencies.yaml.
+n_questions: 10
+max_words_per_question: 40
+target_budget:
+  technical: 3
+  behavioural: 2
+  situational: 2
+  cultural_motivational: 1
+  role_specific: 2
+redundancy_taus: [0.6, 0.7, 0.8, 0.9]
+eval_model_key: embeddings.eval_model
+classifier:
+  prompt: prompts/classify_competency_pilot.md
+  batch_size: 8
+  order_seed: 42
+  temperature: 0.0
+  concurrency: 4
+judge:
+  prompt: prompts/judge_relevance_v1.md
+  order_seed: 42
+  temperature: 0.0
+  concurrency: 4
+  stability_pairs_per_arm: 20
+

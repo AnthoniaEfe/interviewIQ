@@ -379,6 +379,161 @@ def write_split_artifacts(
     return parquet_path, manifest_path
 
 
+def _largest_remainder(total: int, weights: Mapping[str, int]) -> dict[str, int]:
+    """Allocate ``total`` slots in proportion to ``weights``."""
+    weight_sum = sum(int(value) for value in weights.values())
+    if weight_sum <= 0:
+        raise SplitError("Cannot allocate slots without positive weights.")
+    raw = {key: total * int(value) / weight_sum for key, value in weights.items()}
+    counts = {key: int(np.floor(value)) for key, value in raw.items()}
+    leftover = total - sum(counts.values())
+    order = sorted(raw, key=lambda key: (-(raw[key] - counts[key]), key))
+    for key in order[:leftover]:
+        counts[key] += 1
+    return counts
+
+
+def select_repeat_pairs(
+    pairs: pd.DataFrame,
+    *,
+    n_pairs: int = 20,
+    seed: int = 42,
+    split: str = "test",
+) -> pd.DataFrame:
+    """Draw a tier- and keyword-stratified repeat subset from one frozen split.
+
+    Tier quotas follow the split's tier shares. Keywords are visited in a
+    seeded order, and each keyword is used at most once before any keyword is
+    reused, so the subset covers as many primary keywords as possible.
+    """
+    pool = pairs[pairs["split"].astype(str) == split].copy()
+    if len(pool) < n_pairs:
+        raise SplitError(f"Split {split!r} has {len(pool)} pairs; need {n_pairs}.")
+    pool["pair_id"] = pool["pair_id"].astype(str)
+    pool = pool.sort_values("pair_id")
+    rng = np.random.default_rng(int(seed))
+    tiers = [tier for tier in ("strong", "partial", "weak") if (pool["tier"].astype(str) == tier).any()]
+    quotas = _largest_remainder(int(n_pairs), {tier: int((pool["tier"].astype(str) == tier).sum()) for tier in tiers})
+    keywords = sorted(pool["primary_keyword"].astype(str).unique().tolist())
+    keyword_order = [keywords[index] for index in rng.permutation(len(keywords))]
+    chosen: list[str] = []
+    used_keywords: dict[str, int] = defaultdict(int)
+    remaining = dict(quotas)
+    available = {
+        (tier, keyword): pool[
+            (pool["tier"].astype(str) == tier) & (pool["primary_keyword"].astype(str) == keyword)
+        ]["pair_id"].tolist()
+        for tier in tiers
+        for keyword in keywords
+    }
+    while len(chosen) < n_pairs:
+        progressed = False
+        for keyword in keyword_order:
+            if len(chosen) >= n_pairs:
+                break
+            if used_keywords[keyword] > 0 and any(used_keywords[item] == 0 and any(available[(tier, item)] for tier in tiers if remaining[tier] > 0) for item in keywords):
+                continue
+            options = [tier for tier in tiers if remaining[tier] > 0 and available[(tier, keyword)]]
+            if not options:
+                continue
+            # Prefer the tier that still needs the most pairs.
+            best = max(remaining[tier] for tier in options)
+            tied = [tier for tier in options if remaining[tier] == best]
+            tier = tied[int(rng.integers(0, len(tied)))]
+            cell = available[(tier, keyword)]
+            pick = cell[int(rng.integers(0, len(cell)))]
+            cell.remove(pick)
+            chosen.append(pick)
+            remaining[tier] -= 1
+            used_keywords[keyword] += 1
+            progressed = True
+        if not progressed:
+            raise SplitError("Could not fill the stratified repeat subset.")
+    selected = pool[pool["pair_id"].isin(chosen)].sort_values("pair_id").reset_index(drop=True)
+    return selected
+
+
+def write_repeat_pairs(output_dir: Path, *, n_pairs: int = 20, seed: int = 42) -> dict[str, Any]:
+    """Write repeat20.json and record its hash in a sidecar notes file.
+
+    The frozen ``manifest.json`` is not rewritten.
+    """
+    output_dir = Path(output_dir)
+    manifest_path = output_dir / "manifest.json"
+    before = manifest_path.read_bytes()
+    verify_splits(output_dir)
+    pairs = pd.read_parquet(output_dir / "pairs.parquet")
+    selected = select_repeat_pairs(pairs, n_pairs=n_pairs, seed=seed, split="test")
+    records = [
+        {
+            "pair_id": str(row.pair_id),
+            "tier": str(row.tier),
+            "primary_keyword": str(row.primary_keyword),
+            "split": "test",
+        }
+        for row in selected.itertuples(index=False)
+    ]
+    pair_ids = [record["pair_id"] for record in records]
+    payload = {
+        "name": "repeat20",
+        "split": "test",
+        "seed": int(seed),
+        "n_pairs": len(pair_ids),
+        "stratified_by": ["tier", "primary_keyword"],
+        "repeat_ids": [1, 2, 3],
+        "base_seed": int(seed),
+        "seed_rule": "base_seed_plus_repeat_id",
+        "pair_ids": pair_ids,
+        "pair_ids_sha256": pair_ids_sha256(pair_ids),
+        "pairs": records,
+    }
+    path = output_dir / "repeat20.json"
+    encoded = (json.dumps(payload, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    path.write_bytes(encoded)
+    file_hash = hashlib.sha256(encoded).hexdigest()
+    notes_path = output_dir / "manifest_notes.json"
+    notes: dict[str, Any]
+    if notes_path.is_file():
+        notes = json.loads(notes_path.read_text(encoding="utf-8"))
+    else:
+        notes = {
+            "frozen_manifest": "data/splits/manifest.json",
+            "frozen_manifest_sha256": hashlib.sha256(before).hexdigest(),
+            "frozen_pair_ids_sha256": json.loads(before.decode("utf-8")).get("pair_ids_sha256"),
+            "notes": [],
+        }
+    kept = [item for item in notes.get("notes") or [] if item.get("file") != "data/splits/repeat20.json"]
+    kept.append(
+        {
+            "date": "2026-12-24",
+            "file": "data/splits/repeat20.json",
+            "sha256": file_hash,
+            "pair_ids_sha256": payload["pair_ids_sha256"],
+            "note": (
+                "Phase 1.4 nondeterminism subset: 20 test pairs stratified by tier and "
+                f"primary_keyword with seed {int(seed)}. The frozen manifest was not altered."
+            ),
+        }
+    )
+    notes["notes"] = kept
+    notes["frozen_manifest_sha256"] = hashlib.sha256(before).hexdigest()
+    notes_path.write_text(json.dumps(notes, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if manifest_path.read_bytes() != before:
+        raise SplitError("The frozen split manifest was altered.")
+    return {"path": path, "sha256": file_hash, "pair_ids": pair_ids, "notes_path": notes_path}
+
+
+def load_repeat_pair_ids(path: Path) -> list[str]:
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    pair_ids = [str(item) for item in payload.get("pair_ids") or []]
+    if not pair_ids:
+        raise SplitError(f"{path} has no pair_ids.")
+    expected = str(payload.get("pair_ids_sha256") or "")
+    if expected and pair_ids_sha256(pair_ids) != expected:
+        raise SplitError(f"{path} pair_ids_sha256 mismatch.")
+    return pair_ids
+
+
 def verify_splits(output_dir: Path) -> dict[str, Any]:
     """Recompute the pair-id hash and check parquet/manifest agreement."""
     manifest_path = output_dir / "manifest.json"

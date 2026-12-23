@@ -26,11 +26,11 @@ def test_repo_configs_raise_on_tbd() -> None:
     """Unset production placeholders must fail clearly; filled caps may load."""
     root = Path(__file__).resolve().parents[1]
     config = load_config(root)
-    assert config.role_settings("generation").max_tokens == 4096
-    assert config.role_settings("classifier").max_tokens == 2048
+    assert config.role_settings("generation").max_tokens == 559
+    assert config.role_settings("classifier").max_tokens == 810
     with pytest.raises(ConfigError, match="TBD"):
         config.role_settings("extraction")
-    assert config.role_settings("judge").max_tokens == 2048
+    assert config.role_settings("judge").max_tokens == 782
     budget = config.budget()
     assert budget.per_run_cap == 5.0
     assert budget.phase_caps["p0"] == 5.0

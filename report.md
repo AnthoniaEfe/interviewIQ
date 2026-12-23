@@ -93,7 +93,7 @@ Supporting automatic metrics from `pilot_outputs.json` are descriptive only. Mea
 
 After the completed pilot, `classifier.max_tokens` was raised to 2048. Dry-run `20261223-003449-p0-pilot-dry` estimated 20 calls, 14,791 input tokens, 61,440 output tokens as an upper bound, and $0.03258585. Cumulative paid cost after that pilot was $0.0075493, or $0.00075493 per completed pilot question set when the earlier cached generation is included. The three named gate checks are met. The SkillSpan extractor is now recorded as the JobBERT hybrid. Phase 1 was not started. The checklist is in `docs/phase0_plan.md`.
 
-Later Phase 0 runs on 2026-12-23 added $0.0011116 for additional validation questions and $0.0027998 for v2 classification. Cumulative paid cost is $0.0114607 (`docs/costs.md`). Preprocessing QA subsequently passed. Phase 0 remains open because classifier human validation covers 60 of 102 questions.
+Later Phase 0 runs on 2026-12-23 added $0.0011116 for additional validation questions and $0.0047991 for v2 classification across two runs. Cumulative paid cost is $0.01346 (`docs/costs.md`). Preprocessing QA subsequently passed. The Phase 0 gate was recorded as passed after the classifier was scored on all 102 human-labelled validation questions.
 
 Limitations noticed in this run: the classifier prompt does not name the required JSON fields, so the first GLM reply failed schema validation on every pair; supporting embeddings reused the pairing model; and the draft 6-question sets are not the Phase 1 baseline.
 
@@ -103,18 +103,32 @@ Later on 2026-12-23, `judge.max_tokens` was observed as 2048 and `embeddings.eva
 
 Later on 2026-12-23 the classifier prompt was versioned as `prompts/classify_competency_v2.md`, which names `items`, `id`, and `competency`. Human labels for the 60 pilot draft questions were imported from a downloaded CSV into `data/annotations/competency_human_labels_A.csv`. The labels are from annotator A: technical 29, situational 16, behavioural 12, role_specific 2, and cultural_motivational 1. The existing 60 questions were generated before Step B, from the frozen `cv_text` and `jd_text` columns.
 
-Live run `20261223-232103-p0-validation-questions` generated 42 additional questions from 7 unused dev pairs using the sidecar llm texts. The validation set is 102 questions. Logged cost was $0.0011116. Those 42 questions have no human labels.
+Live run `20261223-232103-p0-validation-questions` generated 42 additional questions from 7 unused dev pairs using the sidecar llm texts. The validation set is 102 questions. Logged cost was $0.0011116.
 
-Live run `20261223-232206-p0-classify-questions` classified the 60 human-labelled questions with `classify_competency_v2`. All 10 classifier calls finished with `finish_reason=stop` on the first attempt. Logged cost was $0.0027998. Against annotator A, accuracy was 0.65, macro-F1 was 0.649, and Cohen's kappa was 0.500 (`data/annotations/classifier_eval.json`). This is moderate agreement on a single-annotator subset of 60 questions. It does not establish classifier validity for the full validation set, because 42 questions remain unlabelled and two competency classes have only one or two human labels. Humans remain primary. No confidence interval was computed.
+Live run `20261223-232206-p0-classify-questions` classified the original 60 questions with `classify_competency_v2`. All 10 classifier calls finished with `finish_reason=stop` on the first attempt. Logged cost was $0.0027998. Against annotator A, accuracy on that subset was 0.65, macro-F1 was 0.649, and Cohen's kappa was 0.500 (`experiments/20261223-232206-p0-classify-questions/classifier_eval.json`).
 
-| quantity | value | source |
-|---|---|---|
-| n labelled | 60 | `data/annotations/competency_human_labels_A.csv` |
-| accuracy | 0.65 | `data/annotations/classifier_eval.json` |
-| macro-F1 | 0.649 | `data/annotations/classifier_eval.json` |
-| Cohen's kappa | 0.500 | `data/annotations/classifier_eval.json` |
+Annotator A subsequently labelled the remaining 42 questions. The full human set is `data/annotations/competency_human_labels_A.csv`: technical 54, situational 27, behavioural 16, role_specific 3, and cultural_motivational 2. Live run `20261223-235911-p0-classify-questions` classified those 42 questions with the same v2 prompt. All 7 classifier calls finished with `finish_reason=stop` on the first attempt. Logged cost was $0.0019993. The 60 earlier predictions were reused. The combined predictions are `experiments/20261223-235911-p0-classify-questions/classifier_labels_full.jsonl`.
 
-The preprocessing QA gate passed. The Phase 0 gate is still not marked passed, because 42 of 102 classifier-validation questions have no human labels.
+On all 102 questions, accuracy was 0.696, macro-F1 was 0.650, and Cohen's kappa was 0.542 (`data/annotations/classifier_eval.json`). Macro-F1 is the unweighted average of the F1 score for each competency. F1 balances precision, the share of predicted labels of a class that are correct, and recall, the share of human labels of that class that the classifier recovers. The 95% intervals below resample the 17 CV–JD pairs 10,000 times with seed 42.
+
+| quantity | value | 95% pair-bootstrap CI | source |
+|---|---|---|---|
+| n labelled | 102 | — | `data/annotations/competency_human_labels_A.csv` |
+| accuracy | 0.696 | 0.578–0.814 | `data/annotations/classifier_eval.json` |
+| macro-F1 | 0.650 | 0.396–0.711 | `data/annotations/classifier_eval.json` |
+| Cohen's kappa | 0.542 | 0.398–0.682 | `data/annotations/classifier_eval.json` |
+
+| competency | human support | precision | recall | F1 |
+|---|---|---|---|---|
+| technical | 54 | 0.833 | 0.741 | 0.784 |
+| behavioural | 16 | 0.500 | 0.750 | 0.600 |
+| situational | 27 | 0.889 | 0.593 | 0.711 |
+| cultural_motivational | 2 | 1.000 | 1.000 | 1.000 |
+| role_specific | 3 | 0.100 | 0.333 | 0.154 |
+
+These results suggest moderate agreement between the GLM classifier and annotator A. The classifier is therefore usable as a secondary label source, but human ratings remain primary. The estimate is limited by a single annotator and by very small support for cultural/motivational and role-specific questions. Role-specific questions were often labelled as another competency, and role-specific predictions were usually not role-specific according to the human labels. The original 60 questions were generated before Step B, whereas the additional 42 used the sidecar llm texts.
+
+The preprocessing QA gate passed. The Phase 0 gate was recorded as passed on 2026-12-24.
 
 
 ## 5. Implementation
@@ -162,7 +176,37 @@ The placeholders `{jd_text_llm}` and `{cv_text_llm}` are filled from the frozen 
 
 
 ## 6. Results
-TBD
+
+Twenty test pairs were selected for repeated baseline generation, stratified by tier and primary keyword with seed 42 (`data/splits/repeat20.json`). Repeats 1, 2 and 3 use provider seeds 43, 44 and 45. *Intraclass correlation* measures how consistently a metric agrees across repeats of the same pair. *Set-overlap* is the share of questions in one repeat that reappear in another repeat, either exactly or at a cosine-similarity threshold. The *coefficient of variation* is the standard deviation of a quantity divided by its mean. Live repeats 2 and 3 were generated for both arms. The nondeterminism comparison below was computed from repeats 2 and 3 only. Repeat 1 was generated later as the main Phase 1.3 test runs.
+
+### Judge scores for baseline sets (Phase 1.6)
+
+`prompts/judge_relevance_v1.md` asks the GLM judge for a 1–5 relevance score for each question and a 1–5 redundancy score for the whole set. *Spearman correlation* compares the rank order of two score lists. *Quadratic weighted kappa* measures agreement on an ordered scale and penalises larger disagreements more heavily. These judge scores are secondary. Human ratings remain the primary evidence, and Phase 3 will validate the judge against human ratings.
+
+The live judge `20261224-p1-judge-r1-live` scored all 400 main test sets. Mean relevance was 4.12 for `baseline_naive` and 4.23 for `baseline_instructed`. Mean set redundancy was 1.90 and 1.95. The stability pass `20261224-p1-judge-stability-r2-live` re-judged 20 sets per arm. Relevance Spearman was 0.620 and relevance weighted kappa was 0.613. Redundancy Spearman was 0.250 and redundancy weighted kappa was 0.250. These stability figures describe agreement between two judge passes only.
+
+### Automatic scoring of baseline sets (Phase 1.5)
+
+`scripts/score_sets.py` scores each question set for validity, length, competency coverage, redundancy and automatic relevance. Redundancy and automatic relevance use the local evaluation encoder `BAAI/bge-large-en-v1.5`. Competency coverage uses GLM classifier labels. The scorer does not use the arm name when computing metrics. Local redundancy and relevance, and live classifier coverage, were computed for the 80 live repeat sets (`experiments/20261224-p1-score-classifier-live`). The main Phase 1.3 test runs were later generated as `20261224-011546-p1-naive-main-live` and `20261224-011827-p1-instructed-main-live`, each with 200 successful test sets. Those main runs have not yet been scored.
+
+| run | valid | coverage fraction | L1 budget deviation | normalised entropy | redundancy tau 0.8 | mean pairwise cosine | relevance JD | relevance CV |
+|---|---|---|---|---|---|---|---|---|
+| `20261224-005038-p1-naive-r2-live` | 20/20 | 0.66 | 6.90 | 0.618 | 0.004 | 0.606 | 0.589 | 0.550 |
+| `20261224-005102-p1-naive-r3-live` | 20/20 | 0.65 | 7.00 | 0.593 | 0.000 | 0.600 | 0.590 | 0.548 |
+| `20261224-005125-p1-instructed-r2-live` | 20/20 | 0.79 | 5.80 | 0.719 | 0.000 | 0.611 | 0.605 | 0.567 |
+| `20261224-005148-p1-instructed-r3-live` | 20/20 | 0.86 | 4.30 | 0.812 | 0.002 | 0.610 | 0.605 | 0.570 |
+
+These figures come from each run's `analysis/metrics_per_set.csv`. They describe the 20-pair repeat subset and are not the main test-set results.
+
+### Nondeterminism across baseline repeats (Phase 1.4)
+
+Per-metric mean, within-pair SD, and ICC(A,1) across repeats: coverage_fraction mean/sd/icc baseline_instructed 0.825000/0.063640/0.054299, baseline_naive 0.655000/0.077782/0.471092; l1_budget_deviation mean/sd/icc baseline_instructed 5.050000/1.626346/0.016783, baseline_naive 6.950000/1.060660/0.636943; mean_pairwise_similarity mean/sd/icc baseline_instructed 0.610362/0.011695/0.560797, baseline_naive 0.603275/0.010946/0.824802; normalised_entropy mean/sd/icc baseline_instructed 0.765527/0.087965/0.141487, baseline_naive 0.605530/0.077710/0.707932; redundancy_tau_0.6 mean/sd/icc baseline_instructed 0.563333/0.084853/0.507922, baseline_naive 0.525000/0.084067/0.663734; redundancy_tau_0.7 mean/sd/icc baseline_instructed 0.108333/0.033784/0.406343, baseline_naive 0.102222/0.020428/0.851060; redundancy_tau_0.8 mean/sd/icc baseline_instructed 0.001111/0.001571/0.000000, baseline_naive 0.002222/0.003143/0.000000; redundancy_tau_0.9 mean/sd/icc baseline_instructed 0.000000/0.000000/TBD, baseline_naive 0.000000/0.000000/TBD; relevance_cv mean/sd/icc baseline_instructed 0.568538/0.012774/0.958595, baseline_naive 0.549000/0.010330/0.975677; relevance_jd mean/sd/icc baseline_instructed 0.604677/0.011122/0.846532, baseline_naive 0.589296/0.008131/0.912153.
+Exact set-overlap between repeat pairs: baseline_instructed=0.000000, baseline_naive=0.005000.
+Cosine set-overlap at tau=0.75: baseline_instructed=0.735000, baseline_naive=0.770000.
+Coefficient of variation of question count: baseline_instructed=0.000000, baseline_naive=0.000000; mean question length: baseline_instructed=0.046164, baseline_naive=0.046597.
+Live repeat outputs were not byte-identical for 40 of 40 pair-arm groups.
+
+Source: `experiments/20261224-p1-nondeterminism/analysis/nondeterminism.csv`.
 
 ## 7. Discussion
 TBD

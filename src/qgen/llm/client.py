@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -342,7 +343,7 @@ class LLMClient:
         self._injected_providers = dict(providers) if providers is not None else None
         self._live_providers: dict[str, Provider] = {}
         self.cache = cache if cache is not None else LLMCache(self.config.cache_dir)
-        self._active_repeat_id: int | None = None
+        self._local = threading.local()
         # Budget caps are required even in dry-run, because the estimate is printed
         # against those caps. Tests pass filled fixture configs.
         budget = self.config.budget()
@@ -350,6 +351,7 @@ class LLMClient:
             self.config.experiments_dir, run.phase, exclude_run_id=run.run_id
         )
         self.budget = BudgetGuard(budget, phase=run.phase, phase_already_spent_usd=already)
+        self.budget.record_spend(run.logger.total_cost_usd())
 
     def complete(
         self,
@@ -370,23 +372,23 @@ class LLMClient:
         arm = overrides.pop("arm", None)
         accept = overrides.pop("accept", None)
         settings = self.config.role_settings(role, overrides)
-        previous_arm = self.run.arm
-        if arm is not None:
-            self.run.arm = str(arm)
-        self._active_repeat_id = None if repeat_id is None else int(repeat_id)
+        previous_arm = getattr(self._local, "arm", None)
+        previous_repeat = getattr(self._local, "repeat_id", None)
+        self._local.arm = None if arm is None else str(arm)
+        self._local.repeat_id = None if repeat_id is None else int(repeat_id)
         try:
             return self._complete_resolved(
                 settings,
                 messages,
                 response_schema,
                 pair_id=pair_id,
-                repeat_id=self._active_repeat_id,
+                repeat_id=self._local.repeat_id,
                 max_attempts=max_attempts,
                 accept=accept,
             )
         finally:
-            self.run.arm = previous_arm
-            self._active_repeat_id = None
+            self._local.arm = previous_arm
+            self._local.repeat_id = previous_repeat
 
     def _complete_resolved(
         self,
@@ -438,6 +440,10 @@ class LLMClient:
         if repeat_id is not None:
             # Repeats of the same prompt must not reuse another repeat's cached reply.
             params["repeat_id"] = int(repeat_id)
+        active_arm = getattr(self._local, "arm", None)
+        if active_arm is not None:
+            # Arms stay separate even if two arms were given the same prompt text.
+            params["arm"] = str(active_arm)
         key = cache_key(settings.model, params, hashed)
         cached = self.cache.get(key)
         if cached is not None and accept is not None:
@@ -467,7 +473,7 @@ class LLMClient:
                 input_tokens=count_chat_tokens(settings.model, working_messages),
                 max_output_tokens=settings.max_tokens,
             )
-            self.budget.check_before_call(estimated)
+            self.budget.check_before_call(estimated, reserve=True)
             started = time.perf_counter()
             try:
                 provider = self._provider_for(settings.provider)
@@ -496,9 +502,11 @@ class LLMClient:
                     error=str(exc),
                     attempt=attempt,
                 )
+                self.budget.release_reservation(estimated)
                 raise
 
             latency = time.perf_counter() - started
+            self.budget.release_reservation(estimated)
             cost = compute_cost_usd(
                 price,
                 input_tokens=response.input_tokens,
@@ -678,7 +686,7 @@ class LLMClient:
             cache_hit=True,
             finish_reason=cached.get("finish_reason"),
             reasoning_tokens=int(cached.get("reasoning_tokens") or 0),
-            repeat_id=self._active_repeat_id,
+            repeat_id=getattr(self._local, "repeat_id", None),
         )
 
     def _provider_for(self, provider_name: str) -> Provider:
@@ -728,7 +736,7 @@ class LLMClient:
                 phase=self.run.phase,
                 stage=self.run.stage,
                 role=settings.role,
-                arm=self.run.arm,
+                arm=getattr(self._local, "arm", None) or self.run.arm,
                 provider=settings.provider,
                 model=settings.model,
                 prompt_hash=hashed,
@@ -741,7 +749,7 @@ class LLMClient:
                 pair_id=pair_id,
                 error=error,
                 attempt=attempt,
-                repeat_id=self._active_repeat_id,
+                repeat_id=getattr(self._local, "repeat_id", None),
                 reasoning_tokens=reasoning_tokens,
                 finish_reason=finish_reason,
             )

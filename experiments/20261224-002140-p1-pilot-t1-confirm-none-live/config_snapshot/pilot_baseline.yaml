@@ -1,0 +1,23 @@
+# Phase 1.2 baseline calibration pilot. Dev pairs only.
+# These pilot settings do not freeze configs/generation_common.yaml.
+split: dev
+seed: 42
+arms: [baseline_naive, baseline_instructed]
+compare_pairs: 5
+confirm_pairs: 10
+compare_reasoning_efforts: [none, low]
+# Temporary output ceiling used only during the pilot, before max_tokens is calibrated.
+pilot_generation_max_tokens: 4096
+# Predeclared choice rule. Higher parse success, then fewer length finishes, then lower cost.
+# A remaining tie chooses none.
+selection_rule: parse_success_then_length_then_cost
+classifier_prompt: prompts/classify_competency_pilot.md
+judge_prompt: prompts/judge_pilot.md
+classifier_batch_size: 8
+test_pairs: 200
+repeat_pairs: 20
+repeat_seeds: 3
+report: docs/pilot_baseline.md
+concurrency: 4
+rate_limit_retries: 4
+rate_limit_backoff_s: 2.0

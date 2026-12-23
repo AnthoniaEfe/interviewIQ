@@ -1,0 +1,74 @@
+{
+  "run_id": "20261224-002152-p1-pilot-t1-eval-live",
+  "phase": "p1",
+  "totals": {
+    "calls": 142,
+    "cache_hits": 52,
+    "input_tokens": 149297,
+    "cached_tokens": 0,
+    "output_tokens": 47841,
+    "cost_usd": 0.029623000000000003
+  },
+  "by_role": {
+    "classifier": {
+      "calls": 95,
+      "cache_hits": 35,
+      "input_tokens": 79926,
+      "cached_tokens": 0,
+      "output_tokens": 25874,
+      "cost_usd": 0.01585455
+    },
+    "judge": {
+      "calls": 47,
+      "cache_hits": 17,
+      "input_tokens": 69371,
+      "cached_tokens": 0,
+      "output_tokens": 21967,
+      "cost_usd": 0.013768449999999996
+    }
+  },
+  "by_arm": {
+    "both": {
+      "calls": 95,
+      "cache_hits": 35,
+      "input_tokens": 79926,
+      "cached_tokens": 0,
+      "output_tokens": 25874,
+      "cost_usd": 0.01585455
+    },
+    "baseline_instructed": {
+      "calls": 24,
+      "cache_hits": 9,
+      "input_tokens": 36225,
+      "cached_tokens": 0,
+      "output_tokens": 11631,
+      "cost_usd": 0.007083
+    },
+    "baseline_naive": {
+      "calls": 23,
+      "cache_hits": 8,
+      "input_tokens": 33146,
+      "cached_tokens": 0,
+      "output_tokens": 10336,
+      "cost_usd": 0.006685450000000001
+    }
+  },
+  "by_stage": {
+    "classifier": {
+      "calls": 95,
+      "cache_hits": 35,
+      "input_tokens": 79926,
+      "cached_tokens": 0,
+      "output_tokens": 25874,
+      "cost_usd": 0.01585455
+    },
+    "judge": {
+      "calls": 47,
+      "cache_hits": 17,
+      "input_tokens": 69371,
+      "cached_tokens": 0,
+      "output_tokens": 21967,
+      "cost_usd": 0.013768449999999996
+    }
+  }
+}

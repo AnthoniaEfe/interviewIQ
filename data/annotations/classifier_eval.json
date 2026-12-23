@@ -1,43 +1,126 @@
 {
-  "n": 60,
-  "accuracy": 0.65,
-  "macro_f1": 0.6489158351227318,
-  "cohens_kappa": 0.4996028594122319,
+  "n": 102,
+  "accuracy": 0.696078431372549,
+  "macro_f1": 0.6498541980894921,
+  "cohens_kappa": 0.5422698320787492,
   "confusion_matrix": {
     "technical": {
-      "technical": 18,
-      "behavioural": 6,
+      "technical": 40,
+      "behavioural": 7,
       "situational": 1,
       "cultural_motivational": 0,
-      "role_specific": 4
+      "role_specific": 6
     },
     "behavioural": {
       "technical": 2,
-      "behavioural": 8,
+      "behavioural": 12,
       "situational": 1,
       "cultural_motivational": 0,
       "role_specific": 1
     },
     "situational": {
-      "technical": 2,
-      "behavioural": 2,
-      "situational": 11,
+      "technical": 4,
+      "behavioural": 5,
+      "situational": 16,
       "cultural_motivational": 0,
-      "role_specific": 1
+      "role_specific": 2
     },
     "cultural_motivational": {
       "technical": 0,
       "behavioural": 0,
       "situational": 0,
-      "cultural_motivational": 1,
+      "cultural_motivational": 2,
       "role_specific": 0
     },
     "role_specific": {
-      "technical": 1,
+      "technical": 2,
       "behavioural": 0,
       "situational": 0,
       "cultural_motivational": 0,
       "role_specific": 1
     }
-  }
+  },
+  "per_class": {
+    "technical": {
+      "support": 54,
+      "precision": 0.8333333333333334,
+      "recall": 0.7407407407407407,
+      "f1": 0.7843137254901961
+    },
+    "behavioural": {
+      "support": 16,
+      "precision": 0.5,
+      "recall": 0.75,
+      "f1": 0.6
+    },
+    "situational": {
+      "support": 27,
+      "precision": 0.8888888888888888,
+      "recall": 0.5925925925925926,
+      "f1": 0.711111111111111
+    },
+    "cultural_motivational": {
+      "support": 2,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "role_specific": {
+      "support": 3,
+      "precision": 0.1,
+      "recall": 0.3333333333333333,
+      "f1": 0.15384615384615383
+    }
+  },
+  "bootstrap_ci_pairs": {
+    "accuracy": {
+      "estimate": 0.696078431372549,
+      "ci_low": 0.5784313725490197,
+      "ci_high": 0.8137254901960784,
+      "n_draws": 10000,
+      "seed": 42,
+      "unit": "pair_id",
+      "n_pairs": 17
+    },
+    "macro_f1": {
+      "estimate": 0.6498541980894921,
+      "ci_low": 0.3958684358645856,
+      "ci_high": 0.7107840757370463,
+      "n_draws": 10000,
+      "seed": 42,
+      "unit": "pair_id",
+      "n_pairs": 17
+    },
+    "cohens_kappa": {
+      "estimate": 0.5422698320787492,
+      "ci_low": 0.39813958693775137,
+      "ci_high": 0.6824322153130327,
+      "n_draws": 10000,
+      "seed": 42,
+      "unit": "pair_id",
+      "n_pairs": 17
+    }
+  },
+  "subsets": {
+    "original_60": {
+      "n": 60,
+      "accuracy": 0.65,
+      "macro_f1": 0.6489158351227318,
+      "cohens_kappa": 0.4996028594122319
+    },
+    "additional_42": {
+      "n": 42,
+      "accuracy": 0.7619047619047619,
+      "macro_f1": 0.6343333333333334,
+      "cohens_kappa": 0.599236641221374
+    }
+  },
+  "human_labels": "data/annotations/competency_human_labels_A.csv",
+  "predicted": "experiments/20261223-235911-p0-classify-questions/classifier_labels_full.jsonl",
+  "prediction_sources": [
+    "experiments/20261223-232206-p0-classify-questions/classifier_labels.jsonl",
+    "experiments/20261223-235911-p0-classify-questions/classifier_labels.jsonl"
+  ],
+  "prompt_file_hash": "e5270b77672cd21e1c3c900a79990e317d0ace2a3727001f3a68984403595f84",
+  "annotator_id": "A"
 }

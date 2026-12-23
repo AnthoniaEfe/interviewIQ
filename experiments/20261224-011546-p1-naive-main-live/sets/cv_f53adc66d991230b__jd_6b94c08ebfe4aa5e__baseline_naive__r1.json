@@ -1,0 +1,39 @@
+{
+  "pair_id": "cv_f53adc66d991230b__jd_6b94c08ebfe4aa5e",
+  "arm": "baseline_naive",
+  "repeat_id": 1,
+  "questions": [
+    "Your CV focuses on QA rather than Go development. What Golang projects have you built, and what parts did you personally implement?",
+    "Describe your experience, if any, running blockchain nodes or validators. Which networks and operational tasks have you handled?",
+    "How would you investigate transactions that are accepted by a node but fail to propagate across a blockchain network?",
+    "What differences between go-ethereum and a forked client would you examine before changing transaction-pool behavior?",
+    "How would you troubleshoot or improve a Go service that stores blockchain state in LevelDB or RocksDB?",
+    "A bridge API must report free liquidity while transactions may be incomplete. How would you model and calculate the available balance?",
+    "How would you test a bridge relayer that scans multiple networks, exchanges proposals, and votes on them?",
+    "What failure modes could cause relayers to disagree about a proposal, and how would you diagnose them?",
+    "How would you design a relayer that forwards verifiable-random-function results from another chain while preventing replay or invalid results?",
+    "Tell us about a difficult defect you investigated: how did you reproduce it, isolate its cause, and verify the fix?"
+  ],
+  "raw_response": "{\"questions\":[\"Your CV focuses on QA rather than Go development. What Golang projects have you built, and what parts did you personally implement?\",\"Describe your experience, if any, running blockchain nodes or validators. Which networks and operational tasks have you handled?\",\"How would you investigate transactions that are accepted by a node but fail to propagate across a blockchain network?\",\"What differences between go-ethereum and a forked client would you examine before changing transaction-pool behavior?\",\"How would you troubleshoot or improve a Go service that stores blockchain state in LevelDB or RocksDB?\",\"A bridge API must report free liquidity while transactions may be incomplete. How would you model and calculate the available balance?\",\"How would you test a bridge relayer that scans multiple networks, exchanges proposals, and votes on them?\",\"What failure modes could cause relayers to disagree about a proposal, and how would you diagnose them?\",\"How would you design a relayer that forwards verifiable-random-function results from another chain while preventing replay or invalid results?\",\"Tell us about a difficult defect you investigated: how did you reproduce it, isolate its cause, and verify the fix?\"]}",
+  "usage": {
+    "input_tokens": 465,
+    "cached_tokens": 0,
+    "output_tokens": 246,
+    "reasoning_tokens": 0,
+    "cost_usd": 0.0001695,
+    "cache_hit": false
+  },
+  "finish_reason": "stop",
+  "prompt_hash": "9f72b99796de3f0d1933622cb950565c15678de839b059b8883f23dd5dd41c83",
+  "config_hash": "5d859e25db423fa405c091275c738673d70f88b94d980093fb132f8a5ade17cc",
+  "status": "ok",
+  "error": null,
+  "attempts": 1,
+  "seed": 43,
+  "failures": [],
+  "reasoning_effort": "none",
+  "max_tokens": 559,
+  "split": "test",
+  "resumed": false,
+  "latency_s": 2.957675207988359
+}

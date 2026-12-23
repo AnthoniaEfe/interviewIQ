@@ -1,0 +1,18 @@
+# Phase 1 baseline arms. Shared decoding settings live in generation_common.yaml.
+generation_common: configs/generation_common.yaml
+arms:
+  baseline_naive:
+    prompt: prompts/baseline_v1.md
+  baseline_instructed:
+    prompt: prompts/baseline_instructed_v1.md
+input_columns:
+  cv: cv_text_llm
+  jd: jd_text_llm
+split: test
+repeat_plan:
+  n_pairs: 20
+  n_repeats: 3
+  # Repeat 1 is the main test run. Repeats 2 and 3 are the nondeterminism repeats.
+  repeat_ids: [1, 2, 3]
+  seed: 42
+  pairs_file: data/splits/repeat20.json

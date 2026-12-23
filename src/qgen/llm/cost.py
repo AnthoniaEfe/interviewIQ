@@ -13,6 +13,7 @@ read a single file.
 from __future__ import annotations
 
 import json
+import threading
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
@@ -124,11 +125,17 @@ class CostLogger:
         self.log_path = self.run_dir / "llm_calls.jsonl"
         self.summary_path = self.run_dir / "cost_summary.json"
         self.records: list[CallLogRecord] = []
+        self._lock = threading.Lock()
+        if self.log_path.is_file():
+            for line in self.log_path.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    self.records.append(CallLogRecord(**json.loads(line)))
 
     def append(self, record: CallLogRecord) -> None:
-        self.records.append(record)
-        with self.log_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record.to_json(), ensure_ascii=False) + "\n")
+        with self._lock:
+            self.records.append(record)
+            with self.log_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record.to_json(), ensure_ascii=False) + "\n")
 
     def total_cost_usd(self) -> float:
         return float(sum(r.cost_usd for r in self.records))

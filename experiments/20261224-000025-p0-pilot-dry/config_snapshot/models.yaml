@@ -1,0 +1,47 @@
+# Pin exact model names; never use "latest". Confirm from official docs before filling.
+# generation.max_tokens was set by the user on 2026-12-23.
+# classifier.max_tokens was raised from 1024 to 2048 by the user on 2026-12-23.
+# extraction.max_tokens and judge.max_tokens remain TBD.
+# Luna Chat Completions supports function calling only with reasoning_effort: none.
+generation:
+  provider: openai
+  model: gpt-6-luna
+  temperature: 0.7
+  max_tokens: 4096
+  seed: 42
+  reasoning_effort: none
+extraction:
+  provider: openai
+  model: gpt-6-luna
+  temperature: 0.0
+  max_tokens: TBD
+  reasoning_effort: none
+judge:
+  provider: glm
+  model: glm-5.3-flash
+  temperature: 0.0
+  top_p: 0.95
+  max_tokens: 2048
+  reasoning_effort: low
+classifier:
+  provider: glm
+  model: glm-5.3-flash
+  temperature: 0.0
+  top_p: 0.95
+  max_tokens: 2048
+  reasoning_effort: low
+providers:
+  openai:
+    base_url: null
+    api_key_env: OPENAI_API_KEY
+    structured_output: json_schema
+  glm:
+    base_url: https://api.z.ai/api/paas/v4
+    api_key_env: ZAI_API_KEY
+    structured_output: json_object
+    thinking: enabled
+embeddings:
+  # Local sentence-transformers model for pairing and the later redundancy filter.
+  # eval_model must stay a different model so evaluation is not circular.
+  filter_model: sentence-transformers/all-MiniLM-L6-v2
+  eval_model: BAAI/bge-large-en-v1.5        # DIFFERENT model used only for evaluation (avoid circularity)

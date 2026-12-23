@@ -1,0 +1,37 @@
+{
+  "run_id": "20261224-002113-p1-pilot-t1-compare-none-live",
+  "split": "dev",
+  "arms": [
+    "baseline_naive",
+    "baseline_instructed"
+  ],
+  "repeat_id": 0,
+  "seed": 42,
+  "seeds": [
+    42
+  ],
+  "git_hash": "abaf21019e74d30d79372ca0e5e0968bfcb4bb4a",
+  "reasoning_effort": "none",
+  "max_tokens": 4096,
+  "dry_run": false,
+  "pilot": true,
+  "concurrency": 4,
+  "pair_ids": [
+    "cv_723fcd4c748afd50__jd_20892dac0fec2063",
+    "cv_962f55d8a45a8184__jd_5fe1ddf38afe67b9",
+    "cv_009150f0d6c7db6b__jd_722d66ab16620385",
+    "cv_e3de631db7e80a31__jd_8da2eebe0bd1efe3",
+    "cv_491aab2db501c1f9__jd_5806d84ed4dd198f"
+  ],
+  "n_sets": 10,
+  "resumed_sets": 10,
+  "estimate": {
+    "calls": 10,
+    "input_tokens": 5966,
+    "output_tokens_upper_bound": 2952,
+    "estimated_usd": 0.0020726,
+    "within_budget": true,
+    "budget_error": null,
+    "budget_report": "Dry-run estimate: $0.002073 USD\nPer-run cap: $5.000000 (remaining $4.997927)\nPhase p1 cap: $10.000000 (already spent $0.006699, remaining $9.991228)"
+  }
+}

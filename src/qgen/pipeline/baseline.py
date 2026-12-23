@@ -9,6 +9,7 @@ budget, a redundancy filter, or MMR.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 from collections.abc import Mapping
@@ -84,6 +85,7 @@ class BaselineGenerator:
         *,
         project_root: Path,
         baseline_config: Path | None = None,
+        pilot_settings: Mapping[str, Any] | None = None,
     ) -> None:
         self.client = client
         self.project_root = Path(project_root)
@@ -93,9 +95,21 @@ class BaselineGenerator:
         if is_unset(common_rel):
             raise ConfigError("configs/baseline_v1.yaml must reference generation_common.")
         self.common_path = self.project_root / str(common_rel)
-        self.common = load_generation_common(self.project_root)
+        self.common = dict(load_generation_common(self.project_root))
         if self.common_path.resolve() != (self.project_root / "configs" / "generation_common.yaml").resolve():
-            self.common = load_yaml(self.common_path)
+            self.common = dict(load_yaml(self.common_path))
+        self.pilot_settings = dict(pilot_settings or {})
+        if self.pilot_settings:
+            # Pilot-only overrides. The frozen generation_common.yaml is not rewritten.
+            self.common = dict(self.common)
+            policy = dict(self.common.get("seed_policy") or {})
+            for key in ("reasoning_effort", "max_tokens"):
+                if key in self.pilot_settings and not is_unset(self.pilot_settings[key]):
+                    self.common[key] = self.pilot_settings[key]
+            if "base_seed" in self.pilot_settings and not is_unset(self.pilot_settings["base_seed"]):
+                policy["base_seed"] = int(self.pilot_settings["base_seed"])
+                self.common["seed_policy"] = policy
+            self._apply_pilot_to_client()
         self.config_hash = config_hash(self.project_root, self.baseline_config_path)
         self.prompts: dict[str, tuple[str, str]] = {}
         for arm in BASELINE_ARMS:
@@ -104,6 +118,18 @@ class BaselineGenerator:
             recorded = ((self.common.get("arms") or {}).get(arm) or {}).get("prompt")
             if str(referenced) != str(recorded):
                 raise ConfigError(f"Prompt path for {arm} differs between baseline configs.")
+
+    def _apply_pilot_to_client(self) -> None:
+        """Send the pilot generation settings without editing configs/models.yaml."""
+        config = self.client.config
+        models = copy.deepcopy(config.models_raw)
+        generation = dict(models.get("generation") or {})
+        if not is_unset(self.common.get("reasoning_effort")):
+            generation["reasoning_effort"] = self.common["reasoning_effort"]
+        if not is_unset(self.common.get("max_tokens")):
+            generation["max_tokens"] = int(self.common["max_tokens"])
+        models["generation"] = generation
+        config.models_raw = models
 
     def generate(self, pair: Mapping[str, Any], arm: str, repeat_id: int) -> QuestionSet:
         """Generate one question set. Final failures are logged and returned."""

@@ -1,0 +1,50 @@
+{
+  "run_id": "20261224-002140-p1-pilot-t1-confirm-none-live",
+  "phase": "p1",
+  "totals": {
+    "calls": 20,
+    "cache_hits": 10,
+    "input_tokens": 13936,
+    "cached_tokens": 0,
+    "output_tokens": 5927,
+    "cost_usd": 0.0022845
+  },
+  "by_role": {
+    "generation": {
+      "calls": 20,
+      "cache_hits": 10,
+      "input_tokens": 13936,
+      "cached_tokens": 0,
+      "output_tokens": 5927,
+      "cost_usd": 0.0022845
+    }
+  },
+  "by_arm": {
+    "baseline_naive": {
+      "calls": 10,
+      "cache_hits": 5,
+      "input_tokens": 6678,
+      "cached_tokens": 0,
+      "output_tokens": 2633,
+      "cost_usd": 0.001049
+    },
+    "baseline_instructed": {
+      "calls": 10,
+      "cache_hits": 5,
+      "input_tokens": 7258,
+      "cached_tokens": 0,
+      "output_tokens": 3294,
+      "cost_usd": 0.0012355
+    }
+  },
+  "by_stage": {
+    "baseline": {
+      "calls": 20,
+      "cache_hits": 10,
+      "input_tokens": 13936,
+      "cached_tokens": 0,
+      "output_tokens": 5927,
+      "cost_usd": 0.0022845
+    }
+  }
+}

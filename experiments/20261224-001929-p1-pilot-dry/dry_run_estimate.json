@@ -1,0 +1,65 @@
+{
+  "split": "dev",
+  "compare_pair_ids": [
+    "cv_723fcd4c748afd50__jd_20892dac0fec2063",
+    "cv_962f55d8a45a8184__jd_5fe1ddf38afe67b9",
+    "cv_009150f0d6c7db6b__jd_722d66ab16620385",
+    "cv_e3de631db7e80a31__jd_8da2eebe0bd1efe3",
+    "cv_491aab2db501c1f9__jd_5806d84ed4dd198f"
+  ],
+  "confirm_pair_ids": [
+    "cv_723fcd4c748afd50__jd_20892dac0fec2063",
+    "cv_962f55d8a45a8184__jd_5fe1ddf38afe67b9",
+    "cv_009150f0d6c7db6b__jd_722d66ab16620385",
+    "cv_e3de631db7e80a31__jd_8da2eebe0bd1efe3",
+    "cv_491aab2db501c1f9__jd_5806d84ed4dd198f",
+    "cv_36335adf291f4f55__jd_49394da8380f39ca",
+    "cv_702ff28beb2b3cdb__jd_5716e981cae42415",
+    "cv_f6a51e583c75525c__jd_6d644e1d83cc69a1",
+    "cv_17ccaaecd841b34d__jd_765f90ed854e3dd0",
+    "cv_efd1f2ea7c0741f0__jd_21aca12267e70ec6"
+  ],
+  "ten_dev_pairs_both_arms": {
+    "calls": 80,
+    "input_tokens": 82924,
+    "output_tokens_upper_bound": 204800,
+    "estimated_usd": 0.1141691,
+    "by_role": {
+      "generation": {
+        "calls": 20,
+        "input_tokens": 13390,
+        "output_tokens_upper_bound": 81920,
+        "estimated_usd": 0.04229900000000001
+      },
+      "classifier": {
+        "calls": 40,
+        "input_tokens": 36716,
+        "output_tokens_upper_bound": 81920,
+        "estimated_usd": 0.04646739999999999
+      },
+      "judge": {
+        "calls": 20,
+        "input_tokens": 32818,
+        "output_tokens_upper_bound": 40960,
+        "estimated_usd": 0.025402699999999993
+      }
+    }
+  },
+  "full_pilot": {
+    "calls": 130,
+    "input_tokens": 126968,
+    "output_tokens_upper_bound": 348160,
+    "estimated_usd": 0.1918877
+  },
+  "per_run_cap": 5.0,
+  "phase_cap": 10.0,
+  "phase_already_spent_usd": 0.0,
+  "within_per_run_cap": true,
+  "within_phase_cap": true,
+  "generation_max_tokens": 4096,
+  "models": {
+    "generation": "gpt-6-luna",
+    "classifier": "glm-5.3-flash",
+    "judge": "glm-5.3-flash"
+  }
+}

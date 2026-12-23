@@ -1,0 +1,50 @@
+{
+  "run_id": "20261224-p1-judge-stability-r2-live",
+  "phase": "p1",
+  "totals": {
+    "calls": 40,
+    "cache_hits": 0,
+    "input_tokens": 45988,
+    "cached_tokens": 192,
+    "output_tokens": 9435,
+    "cost_usd": 0.011592660000000003
+  },
+  "by_role": {
+    "judge": {
+      "calls": 40,
+      "cache_hits": 0,
+      "input_tokens": 45988,
+      "cached_tokens": 192,
+      "output_tokens": 9435,
+      "cost_usd": 0.011592660000000003
+    }
+  },
+  "by_arm": {
+    "baseline_naive": {
+      "calls": 20,
+      "cache_hits": 0,
+      "input_tokens": 22410,
+      "cached_tokens": 192,
+      "output_tokens": 4830,
+      "cost_usd": 0.005753459999999999
+    },
+    "baseline_instructed": {
+      "calls": 20,
+      "cache_hits": 0,
+      "input_tokens": 23578,
+      "cached_tokens": 0,
+      "output_tokens": 4605,
+      "cost_usd": 0.005839199999999998
+    }
+  },
+  "by_stage": {
+    "judge": {
+      "calls": 40,
+      "cache_hits": 0,
+      "input_tokens": 45988,
+      "cached_tokens": 192,
+      "output_tokens": 9435,
+      "cost_usd": 0.011592660000000003
+    }
+  }
+}

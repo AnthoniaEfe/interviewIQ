@@ -55,6 +55,100 @@ def cosine_similarity(left: Sequence[float], right: Sequence[float]) -> float:
     return float(np.dot(a, b) / denom)
 
 
+def validity_and_length(
+    questions: Sequence[str],
+    *,
+    expected_n: int,
+    max_words: int,
+    status: str = "ok",
+) -> dict[str, Any]:
+    """Validity and length statistics for one question set. Serves: RO3."""
+    texts = [str(item) for item in questions]
+    lengths = [len(item.split()) for item in texts]
+    empty = sum(1 for item in texts if not item.strip())
+    over_limit = sum(1 for length in lengths if length > int(max_words))
+    valid = (
+        str(status) == "ok"
+        and len(texts) == int(expected_n)
+        and empty == 0
+        and over_limit == 0
+        and len(texts) > 0
+    )
+    if lengths:
+        array = np.asarray(lengths, dtype=float)
+        mean_words = float(array.mean())
+        median_words = float(np.median(array))
+        min_words = float(array.min())
+        max_observed = float(array.max())
+        total_words = int(array.sum())
+    else:
+        mean_words = median_words = min_words = max_observed = 0.0
+        total_words = 0
+    return {
+        "valid": bool(valid),
+        "n_questions": len(texts),
+        "empty_questions": empty,
+        "over_word_limit": over_limit,
+        "mean_words": mean_words,
+        "median_words": median_words,
+        "min_words": min_words,
+        "max_words": max_observed,
+        "total_words": total_words,
+    }
+
+
+def pairwise_cosine(embeddings: Sequence[Sequence[float]]) -> np.ndarray:
+    """Square cosine-similarity matrix for one question set."""
+    matrix = np.asarray(embeddings, dtype=float)
+    if matrix.ndim != 2:
+        raise MetricError("Embeddings must be a 2-D matrix.")
+    norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+    norms = np.where(norms == 0.0, 1.0, norms)
+    unit = matrix / norms
+    return unit @ unit.T
+
+
+def score_question_set(
+    questions: Sequence[str],
+    labels: Sequence[str] | None,
+    question_embeddings: Sequence[Sequence[float]] | None,
+    jd_embedding: Sequence[float] | None,
+    cv_embedding: Sequence[float] | None,
+    *,
+    target_budget: Mapping[str, float],
+    taus: Sequence[float],
+    expected_n: int,
+    max_words: int,
+    status: str = "ok",
+) -> dict[str, Any]:
+    """Score one question set without using the arm that produced it. Serves: RO2, RO3."""
+    scores: dict[str, Any] = validity_and_length(
+        questions, expected_n=expected_n, max_words=max_words, status=status
+    )
+    if labels is not None and len(labels) == len(questions) and labels:
+        scores.update(competency_coverage(labels, target_budget))
+    else:
+        scores.update({"coverage_fraction": None, "l1_budget_deviation": None, "normalised_entropy": None})
+    if question_embeddings is not None and len(question_embeddings) >= 2:
+        similarity = pairwise_cosine(question_embeddings)
+        scores["mean_pairwise_similarity"] = mean_pairwise_similarity(similarity)
+        for tau in taus:
+            scores[f"redundancy_tau_{float(tau):.1f}"] = redundancy_rate(similarity, float(tau))
+    else:
+        scores["mean_pairwise_similarity"] = None
+        for tau in taus:
+            scores[f"redundancy_tau_{float(tau):.1f}"] = None
+    if question_embeddings is not None and len(question_embeddings) and jd_embedding is not None:
+        scores["relevance_jd"] = automatic_relevance(question_embeddings, jd_embedding)
+    else:
+        scores["relevance_jd"] = None
+    if question_embeddings is not None and len(question_embeddings) and cv_embedding is not None:
+        scores["relevance_cv"] = automatic_relevance(question_embeddings, cv_embedding)
+    else:
+        scores["relevance_cv"] = None
+    return scores
+
+
 def mean_human_relevance(scores: Sequence[float]) -> float:
     """Mean Likert 1-5 relevance. Serves: RO3. Human score is primary."""
     values = [float(score) for score in scores]

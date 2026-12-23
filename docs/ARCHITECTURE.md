@@ -40,7 +40,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | `src/qgen/config.py` | Load YAML configs; reject TBD values | RO3 | `configs/*.yaml`, `.env` | `AppConfig`, resolved role/provider/price/budget | N |
 | `src/qgen/llm/client.py` | Single LLM entry point, provider adapters, structured-output retries, `RunContext`. OpenAI requests send `max_completion_tokens`; GLM requests send `max_tokens`. | RO3 | role, messages, optional JSON schema | `CompletionResult`; run artifacts | N |
-| `src/qgen/llm/cache.py` | Disk cache keyed by `(model, params, prompt_hash)`; baseline calls also put `repeat_id` in `params` | RO3 | cache key, response record | cached response or miss | N |
+| `src/qgen/llm/cache.py` | Disk cache keyed by `(model, params, prompt_hash)`; baseline calls also put `repeat_id` and `arm` in `params` | RO3 | cache key, response record | cached response or miss | N |
 | `src/qgen/llm/cost.py` | Price a call from `pricing.yaml`; append JSONL; write `cost_summary.json` | RO3 | token counts, prices, call metadata | `llm_calls.jsonl`, `cost_summary.json` | N |
 | `src/qgen/llm/budget.py` | Abort before a call would exceed per-run or phase USD caps | RO3 | estimate, spend so far, `budget.yaml` | allow / `BudgetExceededError` | N |
 | `src/qgen/llm/tokens.py` | Local token counts for dry-run and pre-call estimates | RO3 | model name, messages or text | integer token count | N |
@@ -91,6 +91,11 @@ flowchart LR
 | `scripts/import_annotations.py` | Validate completed packets and write long-format labels | RO1 | completed JSONL/CSV packets | `data/annotations/gap_labels.parquet` | N |
 | `scripts/compute_agreement.py` | Kappa, percent agreement, confusion matrix, and disagreement file | RO1 | `gap_labels.parquet`, double-annotated pairs | agreement JSON/CSV | N |
 | `src/qgen/evaluation/metrics.py` | Pure relevance, coverage, redundancy, and preference functions | RO2, RO3 | labels, embeddings, similarity matrices, choices | metric scalars and reports | N |
+| `src/qgen/evaluation/score_sets.py` | Arm-agnostic scoring of question sets and batched classifier labels | RO2, RO3 | question sets, CV/JD texts, classifier | `metrics_per_set.csv`, `classifier_labels.jsonl` | N |
+| `src/qgen/evaluation/judge_sets.py` | Blind per-set judge of relevance and set redundancy; Spearman and weighted kappa between judging passes | RO3 | question sets, CV/JD texts, judge | `judge_scores.csv` | N |
+| `scripts/judge_sets.py` | CLI for Phase 1.6 judging | RO3 | `--run-dir`, `--role judge`, `--repeat-id` | `experiments/<run_id>/analysis/judge_scores.csv` | N |
+| `scripts/score_sets.py` | CLI for Phase 1.5 scoring | RO2, RO3 | `--run-dir`, `--classifier-run`, `--out` | `experiments/<run_id>/analysis/metrics_per_set.csv` | N |
+| `src/qgen/evaluation/nondeterminism.py` | Repeat-to-repeat mean, SD, ICC, set-overlap, coefficient of variation, and byte-identity check | RO3, RO4 | repeated question sets, metric files | `nondeterminism.csv`, five-line summary | N |
 | `src/qgen/evaluation/stats.py` | Paired t / Wilcoxon, effect sizes, bootstrap CIs, Holm, kappa | RO3, RO4 | paired scores or categorical labels | test results and intervals | N |
 | `src/qgen/evaluation/competency.py` | Five-dimension budget checks and batched GLM classifier | RO2, RO3 | `configs/competencies.yaml`, questions, `LLMClient` | competency labels and classifier scores | N |
 | `scripts/make_validation_questions.py` | Dry-run then, after approval, draft validation questions on dev pairs using sidecar llm texts | RO2, RO3 | joined dev pairs, `prompts/draft_generation.md` | human-labelling CSV with no model labels | N |
@@ -100,6 +105,10 @@ flowchart LR
 | `scripts/export_competency_labeler.py` | Embed blinded questions into the labelling page | RO2, RO3 | pilot outputs or question CSV, frozen pairs | `data/annotations/competency_labeler.html` | N |
 | `src/qgen/prompts/baseline.py` | Load and render the recorded baseline prompts; check question count and word limit | RO3 | prompt file, cleaned CV/JD, N | chat messages | N |
 | `src/qgen/pipeline/baseline.py` | `BaselineGenerator.generate(pair, arm, repeat_id)` for both baseline arms | RO3 | cleaned pair texts, baseline configs, `LLMClient` | `QuestionSet` | N |
+| `src/qgen/pipeline/pilot_baseline.py` | Phase 1.2 baseline runner, dry-run estimates, and calibration report | RO3 | frozen pairs, pilot config, draft classifier and judge prompts | baseline question sets, calibration report | N |
+| `scripts/run_baseline.py` | CLI for baseline generation on a split | RO3 | `--split`, `--limit`, `--pairs-file`, `--arm`, `--repeat-id`, `--seed`, `--run-name`, `--dry-run` | `experiments/<run_id>/question_sets.jsonl` | N |
+| `scripts/analyze_nondeterminism.py` | Per-metric mean, SD and ICC across repeats; exact and cosine set-overlap; coefficient of variation of question count and length | RO3, RO4 | repeat question sets, optional metric files, `embeddings.eval_model` | `experiments/<run_id>/analysis/nondeterminism.csv`, five-line summary | N |
+| `scripts/calibrate_pilot.py` | Phase 1.2 pilot calibration on dev pairs | RO3 | `configs/pilot_baseline.yaml` | `docs/pilot_baseline.md` | N |
 | `scripts/pilot_p0.py` | Phase 0 cost-logger pilot on ≤10 dev pairs; dry-run by default | RO3 | frozen dev pairs, draft and classifier prompts | `experiments/<run_id>/` snapshot, logs, metrics | N |
 
 ## Data contracts
@@ -172,6 +181,10 @@ Step B writes the processed JD section and llm-text columns after `step_b.approv
 
 **SplitManifest** (`data/splits/manifest.json`): `seed, embedding_model, n_pairs, pair_ids_sha256, pairs`. Each pair record stores ids, keywords, tier, split, similarity, and the gold/human-eval flags. `pair_ids_sha256` is SHA-256 over the sorted pair ids, one id per line.
 
+**Repeat20** (`data/splits/repeat20.json`): `name, split, seed, n_pairs, stratified_by, repeat_ids, base_seed, seed_rule, pair_ids, pair_ids_sha256, pairs`. Each pair record stores `pair_id, tier, primary_keyword, split`. The SHA-256 of this file is recorded in `data/splits/manifest_notes.json`. The frozen `manifest.json` is not rewritten.
+
+**Nondeterminism** (`experiments/<run_id>/analysis/nondeterminism.csv`): `section, arm, metric, pair_id, repeat_a, repeat_b, tau, statistic, value, n, status`. Metric rows stay `TBD` until Phase 1.5 metrics exist. Cosine overlap uses `embeddings.eval_model`.
+
 **Span** (in memory and `predictions.jsonl`): `text, start, end, type` with `type` in `{SKILL, KNOWLEDGE}` and `text == sentence[start:end]`.
 
 **SkillSpanPrediction** (`experiments/<run_id>/predictions.jsonl`): `id, text, gold, pred`.
@@ -188,7 +201,7 @@ Step B writes the processed JD section and llm-text columns after `step_b.approv
 
 **CompetencyValidationQuestion** (`data/annotations/competency_validation_questions.csv`): `question_id, pair_id, question_text, jd_text, human_competency`. Model labels are not written to this file. The browser labelling page downloads the same fields plus `annotator_id`.
 
-**ClassifierScore** (`data/annotations/classifier_eval.json`): `n, accuracy, macro_f1, cohens_kappa, confusion_matrix`.
+**ClassifierScore** (`data/annotations/classifier_eval.json`): `n, accuracy, macro_f1, cohens_kappa, confusion_matrix`. The full-set record also stores `per_class`, `bootstrap_ci_pairs`, `subsets`, `human_labels`, `predicted`, `prediction_sources`, `prompt_file_hash`, and `annotator_id`.
 
 ### Metric definitions (Phase 0.7)
 
@@ -212,8 +225,8 @@ Later contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudge
 |---|---|---|
 | `generation.provider` | `openai` | Provider used for question generation |
 | `generation.model` | `gpt-6-luna` | Pinned generation model name |
-| `generation.temperature` | `0.7` | Sampling temperature for generation |
-| `generation.max_tokens` | `4096` | Max output tokens per generation call |
+| `generation.temperature` | `1.0` | Sampling temperature for generation |
+| `generation.max_tokens` | `559` | Max output tokens per generation call |
 | `generation.seed` | `42` | Seed passed to the provider when supported |
 | `generation.reasoning_effort` | `none` | Luna Chat Completions pin; default `medium` would add hidden reasoning tokens |
 | `extraction.provider` | `openai` | Provider for profile extraction |
@@ -225,13 +238,13 @@ Later contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudge
 | `judge.model` | `glm-5.3-flash` | Pinned judge model (must differ from the generator) |
 | `judge.temperature` | `0.0` | Judge sampling temperature |
 | `judge.top_p` | `0.95` | GLM recommended nucleus-sampling cutoff |
-| `judge.max_tokens` | `2048` | Max output tokens for judging, including billed thinking tokens |
+| `judge.max_tokens` | `782` | Max output tokens for judging, including billed thinking tokens |
 | `judge.reasoning_effort` | `low` | Cost-control pin; vendor default is `max` |
 | `classifier.provider` | `glm` | Provider for competency classification |
 | `classifier.model` | `glm-5.3-flash` | Pinned classifier model |
 | `classifier.temperature` | `0.0` | Classifier sampling temperature |
 | `classifier.top_p` | `0.95` | GLM recommended nucleus-sampling cutoff |
-| `classifier.max_tokens` | `2048` | Max output tokens for classification, including billed thinking tokens |
+| `classifier.max_tokens` | `810` | Max output tokens for classification, including billed thinking tokens |
 | `classifier.reasoning_effort` | `low` | Same pin as the judge |
 | `providers.openai.base_url` | `null` | `null` means the official OpenAI SDK endpoint |
 | `providers.openai.api_key_env` | `OPENAI_API_KEY` | Environment variable holding the OpenAI key |
@@ -336,9 +349,9 @@ Step B caps were approved and applied on 2026-12-23.
 | key | default | controls |
 |---|---|---|
 | `model` | `gpt-6-luna` | Shared generation model |
-| `reasoning_effort` | `TBD` | Shared generation reasoning effort; chosen in the Phase 1 pilot |
-| `temperature` | `0.7` | Shared generation temperature |
-| `max_tokens` | `TBD` | Shared generation output cap; chosen in the Phase 1 pilot |
+| `reasoning_effort` | `none` | Shared generation reasoning effort; chosen in the Phase 1.2 pilot |
+| `temperature` | `1.0` | Shared generation temperature |
+| `max_tokens` | `559` | Shared generation output cap; chosen in the Phase 1.2 pilot |
 | `n_questions` | `10` | Shared N for every baseline arm |
 | `max_words_per_question` | `40` | Per-question word limit stated by both baseline prompts |
 | `seed_policy.base_seed` | `42` | Base seed |
@@ -353,7 +366,31 @@ Step B caps were approved and applied on 2026-12-23.
 | `cv_field` | `cv_text_llm` | Cleaned CV column inserted at `{cv_text_llm}` |
 | `jd_field` | `jd_text_llm` | Cleaned JD column inserted at `{jd_text_llm}` |
 
+### `configs/pilot_baseline.yaml`
+
+| key | default | controls |
+|---|---|---|
+| `split` | `dev` | Pilot split; test is refused |
+| `seed` | `42` | Pair-selection and generation base seed |
+| `arms` | `[baseline_naive, baseline_instructed]` | Arms included in the pilot |
+| `compare_pairs` | `5` | Dev pairs used at both reasoning efforts |
+| `confirm_pairs` | `10` | Dev pairs used at the chosen reasoning effort |
+| `compare_reasoning_efforts` | `[none, low]` | Reasoning efforts compared on the comparison pairs |
+| `pilot_generation_max_tokens` | `4096` | Temporary generation output cap during the pilot |
+| `selection_rule` | `parse_success_then_length_then_cost` | Predeclared rule for choosing one shared reasoning effort |
+| `classifier_prompt` | `prompts/classify_competency_pilot.md` | Draft pilot classifier prompt |
+| `judge_prompt` | `prompts/judge_pilot.md` | Draft pilot judge prompt |
+| `classifier_batch_size` | `8` | Questions per classifier call |
+| `test_pairs` | `200` | Test-pair count used for the projected cost |
+| `repeat_pairs` | `20` | Repeat-pair count used for the projected cost |
+| `repeat_seeds` | `3` | Repeat seeds used for the projected cost |
+| `report` | `docs/pilot_baseline.md` | Calibration report path |
+| `concurrency` | `4` | Concurrent baseline generation calls |
+| `rate_limit_retries` | `4` | Retries after a rate-limit error |
+| `rate_limit_backoff_s` | `2.0` | Initial backoff in seconds; doubles after each rate-limit error |
+
 ### `configs/baseline_v1.yaml`
+
 
 | key | default | controls |
 |---|---|---|
@@ -365,8 +402,9 @@ Step B caps were approved and applied on 2026-12-23.
 | `split` | `test` | Split used for the baseline run |
 | `repeat_plan.n_pairs` | `20` | Pairs in the repeat subset |
 | `repeat_plan.n_repeats` | `3` | Repeats per selected pair |
-| `repeat_plan.repeat_ids` | `[0, 1, 2]` | Repeat identifiers |
+| `repeat_plan.repeat_ids` | `[1, 2, 3]` | Repeat identifiers. Repeat 1 is the main test run. The provider seed is `base_seed + repeat_id`. |
 | `repeat_plan.seed` | `42` | Seed for choosing the repeat subset |
+| `repeat_plan.pairs_file` | `data/splits/repeat20.json` | Frozen list of 20 test pairs used for the nondeterminism repeats |
 
 ### `configs/extraction.yaml`
 
@@ -380,6 +418,26 @@ Step B caps were approved and applied on 2026-12-23.
 | `packet_seed` | `42` | Shuffle seed for annotator packet order |
 | `annotators` | `[A, B]` | A labels all gold pairs; B labels the double-annotated subset |
 | `batch_size` | `250` | Maximum rows per annotator packet |
+
+### `configs/metrics.yaml`
+
+| key | default | controls |
+|---|---|---|
+| `n_questions` | `10` | Expected questions in a valid set |
+| `max_words_per_question` | `40` | Word limit used by validity checks |
+| `target_budget` | technical 3, behavioural 2, situational 2, cultural_motivational 1, role_specific 2 | Target counts for L1 coverage deviation |
+| `redundancy_taus` | `[0.6, 0.7, 0.8, 0.9]` | Cosine thresholds for redundancy rate |
+| `eval_model_key` | `embeddings.eval_model` | Local encoder used for redundancy and automatic relevance |
+| `classifier.prompt` | `prompts/classify_competency_pilot.md` | Classifier prompt |
+| `classifier.batch_size` | `8` | Questions per classifier call |
+| `classifier.order_seed` | `42` | Seed that randomises question order before batching |
+| `classifier.temperature` | `0.0` | Classifier temperature |
+| `classifier.concurrency` | `4` | Concurrent classifier calls |
+| `judge.prompt` | `prompts/judge_relevance_v1.md` | Judge prompt for relevance and set redundancy |
+| `judge.order_seed` | `42` | Seed that randomises question order and set order |
+| `judge.temperature` | `0.0` | Judge temperature |
+| `judge.concurrency` | `4` | Concurrent judge calls |
+| `judge.stability_pairs_per_arm` | `20` | Sets per arm re-judged in the stability pass |
 
 ### `configs/competencies.yaml`
 
@@ -423,6 +481,12 @@ Phase 1 generation arms:
 Treatment and generation ablation arms will be defined when the treatment pipeline is implemented in Phase 2.
 
 ## Decision log
+
+- 2026-12-24: Record the Phase 1.4 repeat subset in `data/splits/repeat20.json` and store its SHA-256 in `data/splits/manifest_notes.json`. Alternative: edit `data/splits/manifest.json`. Reason: the frozen split manifest must stay byte-for-byte unchanged. The subset is 20 test pairs stratified by tier and `primary_keyword` with seed 42. Repeat identifiers are 1, 2 and 3, with provider seed `42 + repeat_id`. RO impact: RO3, RO4.
+
+- 2026-12-24: Shared generation temperature is `1.0` and `reasoning_effort` is `none`. Alternative: keep `temperature=0.7`. Reason: gpt-6-luna rejected `temperature=0.7` at `reasoning_effort=low`, and the user chose temperature 1 for both arms. The pilot then chose `none` because both efforts parsed successfully and `none` was cheaper. RO impact: RO3.
+
+- 2026-12-24: Phase 1.2 pilot compares `reasoning_effort` none and low on dev pairs only, using `configs/pilot_baseline.yaml`. Alternative: freeze `generation_common.yaml` before the pilot. Reason: the pilot chooses one shared setting for both arms. The predeclared rule is higher parse success, then fewer length finishes, then lower cost per pair, with a tie choosing `none`. RO impact: RO3. Classifier and judge prompts for this pilot are drafts marked `pilot`.
 
 - Layout: modules live under `src/qgen/<module>`; `progress.md` and `report.md` live at repo root.
 - 2026-12-21: LLM wrapper lives in `src/qgen/llm/`, matching the Phase 0 scaffold. Alternative: `src/qgen/generation/` as in the architecture rule's generic layout. Reason: the existing package path is `src/qgen/llm`. RO impact: none; all later stages still call one wrapper.
@@ -504,3 +568,10 @@ Treatment and generation ablation arms will be defined when the treatment pipeli
 - 2026-12-23: Recorded and hashed `prompts/baseline_v1.md`. Shared `generation_common.n_questions` is 20.
 - 2026-12-23: Added `BaselineGenerator` and `configs/baseline_v1.yaml`. Shared N is 10. Baseline cache keys include `repeat_id`.
 - 2026-12-23: Applied Djinni Step B, added the `pair_id` llm-text sidecar, tightened PII scans, and versioned the classifier prompt as `classify_competency_v2`.
+- 2026-12-24: Recorded full-set classifier evaluation fields in `data/annotations/classifier_eval.json` and closed the Phase 0 gate.
+- 2026-12-24: Added `scripts/run_baseline.py`, `scripts/calibrate_pilot.py`, and draft pilot classifier and judge prompts.
+- 2026-12-24: Made `scripts/run_baseline.py` resumable, with a concurrency limit, rate-limit backoff, per-pair JSON, `all_sets.jsonl`, and a config snapshot. `write_baseline_freeze` refuses while generation settings are TBD.
+- 2026-12-24: Recorded the live Phase 1.2 pilot settings: generation `reasoning_effort=none`, `temperature=1.0`, `max_tokens=559`; `classifier.max_tokens=810`; `judge.max_tokens=782`.
+- 2026-12-24: Added `prompts/judge_relevance_v1.md` and `scripts/judge_sets.py` for Phase 1.6 judging.
+- 2026-12-24: Added `scripts/score_sets.py` and `configs/metrics.yaml` for Phase 1.5 scoring.
+- 2026-12-24: Added `data/splits/repeat20.json`, `data/splits/manifest_notes.json`, `--pairs-file` on `scripts/run_baseline.py`, and `scripts/analyze_nondeterminism.py`. Baseline cache keys now include `arm`.
