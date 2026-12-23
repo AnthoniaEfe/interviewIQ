@@ -26,6 +26,7 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from qgen.data.freeze import verify_preprocessing_freeze
+from qgen.data.pair_llm import load_pairs_with_llm_texts
 from qgen.data.splits import verify_splits
 
 TEMPLATE = ROOT / "src" / "qgen" / "humaneval" / "competency_labeler.html"
@@ -36,7 +37,8 @@ QUESTION_FIELDS = ["question_id", "pair_id", "question_text", "jd_text", "human_
 
 
 def _jd_lookup(pairs: pd.DataFrame) -> dict[str, str]:
-    return {str(row.pair_id): str(row.jd_text) for row in pairs.itertuples(index=False)}
+    column = "jd_text_llm" if "jd_text_llm" in pairs.columns else "jd_text"
+    return {str(row.pair_id): str(getattr(row, column)) for row in pairs.itertuples(index=False)}
 
 
 def questions_from_pilot(path: Path, jd_by_pair: dict[str, str]) -> list[dict[str, str]]:
@@ -70,14 +72,14 @@ def questions_from_csv(path: Path, jd_by_pair: dict[str, str]) -> list[dict[str,
         rows = []
         for raw in reader:
             pair_id = str(raw.get("pair_id") or "")
-            jd_text = str(raw.get("jd_text") or "") or jd_by_pair.get(pair_id, "")
+            jd_text = jd_by_pair.get(pair_id, "") or str(raw.get("jd_text") or "")
             rows.append(
                 {
                     "question_id": str(raw.get("question_id") or ""),
                     "pair_id": pair_id,
                     "question_text": str(raw.get("question_text") or ""),
                     "jd_text": jd_text,
-                    "human_competency": "",
+                    "human_competency": str(raw.get("human_competency") or ""),
                 }
             )
     return _validate(rows)
@@ -93,7 +95,8 @@ def _validate(rows: list[dict[str, str]]) -> list[dict[str, str]]:
         if row["question_id"] in seen:
             raise ValueError(f"Duplicate question_id: {row['question_id']}")
         seen.add(row["question_id"])
-        row["human_competency"] = ""
+        label = str(row.get("human_competency") or "").strip()
+        row["human_competency"] = label
     return rows
 
 
@@ -106,9 +109,10 @@ def render_page(template: str, rows: list[dict[str, str]], source: str) -> str:
             {
                 "question_id": row["question_id"],
                 "pair_id": row["pair_id"],
-                "question_text": row["question_text"],
-                "jd_text": row["jd_text"],
-            }
+                    "question_text": row["question_text"],
+                    "jd_text": row["jd_text"],
+                    "human_competency": row.get("human_competency", ""),
+                }
             for row in rows
         ],
     }
@@ -137,7 +141,7 @@ def main() -> int:
 
     verify_preprocessing_freeze(ROOT)
     verify_splits(ROOT / "data" / "splits")
-    pairs = pd.read_parquet(ROOT / "data" / "splits" / "pairs.parquet")
+    pairs = load_pairs_with_llm_texts(ROOT)
     jd_by_pair = _jd_lookup(pairs)
 
     if args.questions is None:

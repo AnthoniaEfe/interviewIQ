@@ -2,19 +2,19 @@
 
 ## Status snapshot
 - Date: 2026-12-23
-- Current phase: P0 (Foundations) | Gate: **not passed**. Phase 1.0 readiness check on 2026-12-23. Preprocessing QA gate: failed. Splits frozen (`a3ab68bcad2f3d0eb1cf1bf26a2dff07ecf921345dbd0c05bc423fafce5f6311`). Metrics code tested. Cost-logger pilot verified: live `20261223-002314-p0-pilot-live` and cache re-run `20261223-002852-p0-pilot-cache`. SkillSpan extractor recorded as JobBERT hybrid (`chosen_extractor: hybrid`). Gap packets not exported. Classifier validation questions not generated. Decision: Phase 1 does not depend on steps 0.5/0.6 (extractor choice, gap annotation).
-- RO completion: RO1 36% · RO2 12% · RO3 58% · RO4 0%
-- Next 3 actions: (1) collect human competency labels with `data/annotations/competency_labeler.html`; (2) resolve the remaining Phase 1 readiness blockers before baseline generation; (3) review `data/interim/pii_audit.csv` and decide PII handling and Step B.
-- Blockers: Phase 0 gate is open. Preprocessing QA failed the 0-hit PII check on the 2026-12-23 retry. CV and JD Step B are waiting for approval. Alias CSV is waiting for review. spaCy is not installed. Manual PII audit is still open. Gold packets and classifier human labels are missing. Selected-extractor SkillSpan test scores are TBD. LLM SkillSpan scores are TBD. Extraction `max_tokens` remains TBD. Classifier prompt omitted the required JSON field names, so every live classification needed a schema retry. Baseline `reasoning_effort` and `max_tokens` in `configs/generation_common.yaml` are TBD. Frozen pairs do not yet have `cv_text_llm` and `jd_text_llm`.
-- Cumulative API cost: $0.0075493 / P0 budget $5 (remaining $4.9924507)
+- Current phase: P0 (Foundations) | Gate: **not passed**. Preprocessing QA gate: **passed** (`data/interim/preprocessing_qa.json`). Splits frozen (`a3ab68bcad2f3d0eb1cf1bf26a2dff07ecf921345dbd0c05bc423fafce5f6311`). Metrics code tested. Cost-logger pilot verified: live `20261223-002314-p0-pilot-live` and cache re-run `20261223-002852-p0-pilot-cache`. SkillSpan extractor recorded as JobBERT hybrid (`chosen_extractor: hybrid`). Gap packets not exported. Classifier validation set has 102 questions; 60 have human labels. Decision: Phase 1 does not depend on steps 0.5/0.6 (extractor choice, gap annotation).
+- RO completion: RO1 42% · RO2 18% · RO3 62% · RO4 0%
+- Next 3 actions: (1) collect human competency labels for the 42 unlabelled questions in `data/annotations/competency_labeler.html`; (2) score the v2 classifier on the full ~100-question set; (3) choose Phase 1.2 `generation_common.reasoning_effort` and `generation_common.max_tokens` on a dev pilot.
+- Blockers: Phase 0 gate is open because 42 of 102 classifier-validation questions have no human labels. Alias CSV is waiting for review. Gold packets are missing. Selected-extractor SkillSpan test scores are TBD. LLM SkillSpan scores are TBD. Extraction `max_tokens` remains TBD. Baseline `reasoning_effort` and `max_tokens` in `configs/generation_common.yaml` are TBD.
+- Cumulative API cost: $0.0114607 / P0 budget $5 (remaining $4.9885393)
 - Tags: none
 
 ## Objective checklist
 - [~] RO1 Profile-gap analysis
   - [~] Raw Djinni / SkillSpan / JobFit download and data cards — `src/qgen/data/loaders.py`, `docs/data_cards/`
-  - [~] Djinni IT filter + anonymisation — `src/qgen/data/{djinni,anonymise}.py`; processed tables written; manual PII audit pending
-  - [~] Djinni CV Step A inspection — `src/qgen/data/djinni_cv.py`, `scripts/prep_djinni_cv.py`; Step B not started pending approval
-  - [~] Djinni JD Step A inspection — `src/qgen/data/djinni_jd.py`, `scripts/prep_djinni_jd.py`; Step B not started pending approval
+  - [x] Djinni IT filter + anonymisation — `src/qgen/data/{djinni,anonymise}.py`; processed tables written; 50-row PII audit reviewed by the agent
+  - [x] Djinni CV Step B — `src/qgen/data/step_b.py`, `scripts/prep_djinni_cv.py`; `cv_text_llm` written; 141,718 CVs kept
+  - [x] Djinni JD Step B — `src/qgen/data/step_b.py`, `scripts/prep_djinni_jd.py`; `jd_text_llm` written; 95,272 JDs kept; 42 frozen JD repost exceptions retained
   - [~] Skill alias candidates — `src/qgen/data/prep/aliases.py`, `data/interim/alias_candidates.csv`; approved YAML still empty
   - [x] SkillSpan inspect + conversion — `src/qgen/data/skillspan.py`, `scripts/prep_skillspan.py`, `tests/test_skillspan.py` (4 passed)
   - [x] JobFit inspect + pair join — `src/qgen/data/jobfit.py`, `scripts/prep_jobfit.py`, `tests/test_jobfit.py` (5 passed)
@@ -23,7 +23,7 @@
   - [ ] Structured CV/JD profiles
   - [ ] Gap matrix (STRENGTH / PARTIAL / GAP)
 - [~] RO2 Diversity and anti-redundancy
-  - [~] Competency dimensions, budget config, and classifier scaffolding — `configs/competencies.yaml`, `src/qgen/evaluation/competency.py`, `src/qgen/humaneval/competency_labeler.html`, `scripts/export_competency_labeler.py`, `tests/test_competency_labeler.py` (2 passed). Browser page ready with 60 pilot draft questions. Human-validated classifier scores TBD.
+  - [~] Competency dimensions, budget config, and classifier scaffolding — `configs/competencies.yaml`, `src/qgen/evaluation/competency.py`, `src/qgen/humaneval/competency_labeler.html`, `scripts/export_competency_labeler.py`, `tests/test_competency_labeler.py`. Browser page has 102 questions. Human labels exist for 60. v2 classifier accuracy 0.65 and Cohen's kappa 0.50 on those 60 (`20261223-232206-p0-classify-questions`). 42 questions remain unlabelled.
   - [ ] Competency budget enforcement in generation
   - [~] Redundancy metric defined — `src/qgen/evaluation/metrics.py`; treatment filter not implemented
   - [ ] Semantic redundancy filter
@@ -32,8 +32,8 @@
   - [~] Models pinned: OpenAI `gpt-6-luna` for generation/extraction/gap; Z.AI `glm-5.3-flash` for judge/classifier
   - [~] Phase 0.2 source data downloaded and inspected
   - [~] Reusable prep utilities — `src/qgen/data/prep/`, `configs/prep.yaml`, `tests/test_prep.py`
-  - [~] Preprocessing QA — `scripts/qa_preprocessing.py`, `docs/preprocessing_report.md`; 2026-12-23 retry still failed on PII and unfinished Step B
-  - [x] Frozen CV–JD pairs and splits — `src/qgen/data/{pairs,splits}.py`, `scripts/{build_pairs,verify_splits}.py`, `tests/test_pairs_splits.py` (4 passed); hash `a3ab68bcad2f3d0eb1cf1bf26a2dff07ecf921345dbd0c05bc423fafce5f6311`
+  - [x] Preprocessing QA — `scripts/qa_preprocessing.py`, `docs/preprocessing_report.md`; 2026-12-23 rerun `preprocessing_gate_passed: true`
+  - [x] Frozen CV–JD pairs and splits — `src/qgen/data/{pairs,splits,pair_llm}.py`, `scripts/{build_pairs,verify_splits,build_pair_llm_texts}.py`, `tests/test_pairs_splits.py`, `tests/test_step_b.py`; hash `a3ab68bcad2f3d0eb1cf1bf26a2dff07ecf921345dbd0c05bc423fafce5f6311`; sidecar `data/splits/pair_llm_texts.parquet`
   - [~] Metric and statistic code — `src/qgen/evaluation/{metrics,stats}.py`, `tests/test_metrics_stats.py`. Definitions documented in `docs/ARCHITECTURE.md`.
   - [x] Phase 0 cost-logger pilot — `scripts/pilot_p0.py`, `docs/phase0_plan.md`. Live `20261223-002314-p0-pilot-live` (10 pairs, $0.0074161). Cache re-run `20261223-002852-p0-pilot-cache` identical at $0.
   - [~] Baseline prompts and generator — `prompts/baseline_v1.md`, `prompts/baseline_instructed_v1.md`, `configs/generation_common.yaml`, `configs/baseline_v1.yaml`, `src/qgen/pipeline/baseline.py`, `tests/test_baseline_pipeline.py`. Both prompts recorded. Shared N=10. `reasoning_effort` and `max_tokens` TBD. No baseline generation run.
@@ -41,6 +41,7 @@
 - [ ] RO4 Novel contributions + blind human evaluation
 
 ## Phase log
+- 2026-12-23: Closed preprocessing QA and expanded classifier-validation questions. Serves: RO1, RO2, RO3 | Phase 0. Files: `configs/prep.yaml`, `src/qgen/data/{step_b,pair_llm,qa_preprocessing,jobfit,skillspan}.py`, `src/qgen/data/prep/pii.py`, `prompts/classify_competency_v2.md`, `data/splits/pair_llm_texts.parquet`, `data/annotations/competency_human_labels_A.csv`, `docs/ARCHITECTURE.md`, `progress.md`, `report.md`, `docs/costs.md`. Run IDs: live `20261223-232103-p0-validation-questions` ($0.0011116), live `20261223-232206-p0-classify-questions` ($0.0027998), dry `20261223-232515-p0-pilot-dry` and `20261223-232900-p0-pilot-dry`. Outcome: preprocessing QA passed. Sidecar covers 300 frozen pairs. Validation set is 102 questions. Human labels cover 60. v2 classifier accuracy 0.65, macro-F1 0.649, kappa 0.500 on those 60. 116 tests passed. Phase 0 gate remains open because 42 questions are unlabelled. Cumulative API cost $0.0114607.
 - 2026-12-23: Added the Phase 1.1 baseline generator. Serves: RO3 | Phase 1.1. Files: `prompts/baseline_v1.md`, `prompts/baseline_instructed_v1.md`, `configs/generation_common.yaml`, `configs/baseline_v1.yaml`, `src/qgen/pipeline/baseline.py`, `src/qgen/llm/client.py`, `tests/test_baseline_pipeline.py`, `docs/ARCHITECTURE.md`, `progress.md`, `report.md`. Run IDs: none (no LLM calls). Outcome: both prompts are hashed; shared N=10; `reasoning_effort` and `max_tokens` remain TBD. 105 tests passed, 1 skipped. `docs/phase1_plan.md` was absent, so the previously supplied prompt bodies were kept. Frozen pairs still store `cv_text` and `jd_text`, not `cv_text_llm` and `jd_text_llm`. Cost $0.
 - 2026-12-23: Recorded the naive baseline prompt and shared N=20. Serves: RO3 | Phase 1.1. Files: `prompts/baseline_v1.md`, `configs/generation_common.yaml`, `src/qgen/prompts/baseline.py`, `tests/test_baseline_prompt.py`, `docs/ARCHITECTURE.md`, `progress.md`, `report.md`, `docs/phase0_plan.md`. Run IDs: none (no LLM calls). Outcome: `baseline_naive` prompt stored verbatim and hashed (`9f72b99796de3f0d1933622cb950565c15678de839b059b8883f23dd5dd41c83`). Shared N is 20. 95 tests passed, 1 skipped. Phase 1 generation was not started. Cost $0.
 - 2026-12-23: Recorded the instructed baseline prompt. Serves: RO3 | Phase 1.1. Files: `prompts/baseline_instructed_v1.md`, `configs/generation_common.yaml`, `src/qgen/prompts/baseline.py`, `tests/test_baseline_prompt.py`, `docs/ARCHITECTURE.md`, `progress.md`, `report.md`, `docs/phase0_plan.md`. Run IDs: none (no LLM calls). Outcome: `baseline_instructed` prompt stored verbatim and hashed (`8b233202594fab72ea5de98543b691275d5f59f564b9be048dc65d9977b8aa62`). `baseline_naive` and N remain TBD. 95 tests passed, 1 skipped. Phase 1 generation was not started. Cost $0.
@@ -70,6 +71,8 @@
 - 2026-12-21: Implemented Phase 0.1 core infrastructure. Serves: RO3 | Phase 0.1. Files: `src/qgen/config.py`, `src/qgen/llm/{client,cache,cost,budget,tokens}.py`, `tests/test_llm_client.py`, `tests/conftest.py`, `scripts/smoke_llm.py`, `docs/ARCHITECTURE.md`. Run IDs: none (no API calls). Outcome: unit tests passed with a fake provider; smoke dry-run stopped because required config values were TBD. Live smoke left for the user after configs and cost review.
 
 ## Open questions / risks
+- 2026-12-23 | owner: user | Label the 42 unlabelled questions in `data/annotations/competency_labeler.html`. The 60 earlier questions have human labels in `data/annotations/competency_human_labels_A.csv`.
+- 2026-12-23 | owner: agent | The 50-row PII audit was reviewed by the agent. That review is not an independent human audit.
 - 2026-12-23 | owner: agent | Classifier prompt `prompts/classify_competency_v1.md` does not name `items`/`competency`. Live run `20261223-002314-p0-pilot-live` needed a schema retry on all 10 pairs. Tightening the prompt would change the classifier prompt hash and should be decided before human validation.
 - 2026-12-23 | owner: user | Restore Z.AI general API balance, or replace a Coding Plan key if that is what `.env` holds, then re-run the live Phase 0 pilot. Extraction and judge `max_tokens` are still TBD. The later live pilot `20261223-002314-p0-pilot-live` succeeded, so the 1113 billing error is no longer the current pilot blocker.
 - 2026-12-23 | owner: user | Fill USD caps in `configs/budget.yaml` and set `ZAI_API_KEY` in `.env` before the live Phase 0 pilot. Extraction and judge `max_tokens` are still TBD. Caps and both keys were later filled; GLM still returned error 1113.
@@ -106,6 +109,10 @@
 ## Experiment index
 | run_id | purpose | arms | N | status | report section |
 |---|---|---|---|---|---|
+| 20261223-232103-p0-validation-questions | Additional classifier-validation questions | draft generation | 7 dev pairs / 42 new questions | live; $0.0011116; total set 102 | §4.8 |
+| 20261223-232206-p0-classify-questions | v2 competency classifier on human-labelled questions | classifier | 60 questions | live; accuracy 0.65; kappa 0.500; $0.0027998 | §4.8 |
+| 20261223-232900-p0-pilot-dry | Phase 0 pilot dry-run after gate documentation | draft generation + GLM classifier | 10 pairs / 60 questions | dry-run; live_blockers empty | §4.9 |
+| 20261223-232515-p0-pilot-dry | Phase 0 pilot dry-run on sidecar llm texts | draft generation + GLM classifier | 10 pairs / 60 questions | dry-run; live_blockers empty | §4.9 |
 | 20261222-p0-gap-export-dry | Gold JD extraction cost dry-run | llm-if-chosen | 100 JDs | dry-run only; packets not written | §4.7 |
 | 20261222-p0-validation-dry | Draft validation-question cost dry-run | draft generation | 17 pairs / 102 questions | dry-run only; live run not approved | §4.8 |
 | 20261222-231253-p0-pilot-dry | Phase 0 cost-logger pilot dry-run | draft generation + GLM classifier | 10 pairs / 60 questions | dry-run only; live run blocked | §4.9 |

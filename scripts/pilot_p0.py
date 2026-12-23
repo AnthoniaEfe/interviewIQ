@@ -34,6 +34,7 @@ if str(ROOT / "src") not in sys.path:
 
 from qgen.config import ConfigError, ModelPrice, is_unset, load_yaml
 from qgen.data.freeze import verify_preprocessing_freeze
+from qgen.data.pair_llm import load_pairs_with_llm_texts
 from qgen.data.prep.manifest import git_commit
 from qgen.data.splits import verify_splits
 from qgen.evaluation.competency import (
@@ -130,8 +131,8 @@ def plan_calls(
                 "pair_id": pair_id,
                 "messages": build_draft_generation_messages(
                     gen_prompt,
-                    cv_text=str(row.cv_text),
-                    jd_text=str(row.jd_text),
+                    cv_text=str(row.cv_text_llm),
+                    jd_text=str(row.jd_text_llm),
                     n_questions=n_questions,
                 ),
                 "max_tokens": GEN_MAX_TOKENS_DRY,
@@ -145,7 +146,7 @@ def plan_calls(
             }
             for index in range(1, n_questions + 1)
         ]
-        for batch in dummy.planned_batches(placeholders, jd_text=str(row.jd_text)):
+        for batch in dummy.planned_batches(placeholders, jd_text=str(row.jd_text_llm)):
             classification.append(
                 {
                     "role": "classifier",
@@ -345,8 +346,8 @@ def run_live(pairs: pd.DataFrame, config: dict[str, Any], run_id: str) -> dict[s
             pair_id = str(row.pair_id)
             messages = build_draft_generation_messages(
                 gen_prompt,
-                cv_text=str(row.cv_text),
-                jd_text=str(row.jd_text),
+                cv_text=str(row.cv_text_llm),
+                jd_text=str(row.jd_text_llm),
                 n_questions=n_questions,
             )
             completion = client.complete(
@@ -365,10 +366,10 @@ def run_live(pairs: pd.DataFrame, config: dict[str, Any], run_id: str) -> dict[s
                         "pair_id": pair_id,
                     }
                 )
-            labelled = classifier.classify(questions, jd_text=str(row.jd_text))
+            labelled = classifier.classify(questions, jd_text=str(row.jd_text_llm))
             metrics = pair_metrics(
                 labelled,
-                jd_text=str(row.jd_text),
+                jd_text=str(row.jd_text_llm),
                 budget={key: int(value) for key, value in config["budget"].items()},
                 thresholds=[float(value) for value in config["redundancy"]["eval_thresholds"]],
                 independent=float(config["redundancy"]["independent_threshold"]),
@@ -435,7 +436,7 @@ def main() -> int:
     config = load_competency_config(ROOT)
     n_pairs = int(args.n_pairs or config["pilot"]["n_pairs"])
     seed = int(config["pilot"]["seed"])
-    pairs = sample_dev_pairs(pd.read_parquet(ROOT / "data" / "splits" / "pairs.parquet"), n_pairs, seed)
+    pairs = sample_dev_pairs(load_pairs_with_llm_texts(ROOT), n_pairs, seed)
     gen_prompt, gen_hash = load_prompt(ROOT / str(config["pilot"]["draft_prompt"]))
     cls_prompt, cls_hash = load_prompt(ROOT / str(config["classifier"]["prompt"]))
     generation, classification = plan_calls(

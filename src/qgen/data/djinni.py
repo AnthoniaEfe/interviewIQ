@@ -233,6 +233,13 @@ def audit_sample(
     return pd.DataFrame(rows)
 
 
+def _write_parquet_atomic(frame: pd.DataFrame, path: Path) -> None:
+    """Write a parquet file through a sibling temp file so an interrupted write cannot truncate it."""
+    temp = path.with_suffix(path.suffix + ".tmp")
+    frame.to_parquet(temp, index=False)
+    temp.replace(path)
+
+
 def run_djinni_cleaning(project_root: Path | None = None) -> dict[str, Any]:
     """Clean raw Djinni tables and write processed artifacts. No LLM calls."""
     root = Path(project_root) if project_root is not None else find_project_root()
@@ -255,8 +262,14 @@ def run_djinni_cleaning(project_root: Path | None = None) -> dict[str, Any]:
     out_dir = processed_dir(root)
     cv_path = out_dir / "djinni_cvs.parquet"
     jd_path = out_dir / "djinni_jds.parquet"
-    cvs.to_parquet(cv_path, index=False)
-    jds.to_parquet(jd_path, index=False)
+    from qgen.data.step_b import apply_step_b, step_b_approved, write_step_b_report
+
+    step_b_report = None
+    if step_b_approved(root):
+        cvs, jds, step_b_report = apply_step_b(cvs, jds, root)
+        write_step_b_report(step_b_report, root)
+    _write_parquet_atomic(cvs, cv_path)
+    _write_parquet_atomic(jds, jd_path)
     sample = audit_sample(cvs, jds, seed=cfg["seed"], n=50)
     sample_path = out_dir / "pii_audit_sample.jsonl"
     with sample_path.open("w", encoding="utf-8") as handle:
@@ -291,6 +304,18 @@ def run_djinni_cleaning(project_root: Path | None = None) -> dict[str, Any]:
             "jds": str(jd_path.relative_to(root)),
         },
     }
+    if step_b_report is not None:
+        report["cv"]["kept_rows"] = int(step_b_report["cv"]["input_rows"])
+        report["jd"]["kept_rows"] = int(step_b_report["jd"]["input_rows"])
+        report["step_b"] = {
+            "cv_kept_rows": step_b_report["cv"]["kept_rows"],
+            "jd_kept_rows": step_b_report["jd"]["kept_rows"],
+            "cv_frozen_exceptions": step_b_report["cv"].get("frozen_near_duplicate_exceptions", []),
+            "jd_frozen_exceptions": sorted(
+                set(step_b_report["jd"].get("frozen_repost_exceptions", []))
+                | set(step_b_report["jd"].get("frozen_near_duplicate_exceptions", []))
+            ),
+        }
     report_path = out_dir / "cleaning_report.json"
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report

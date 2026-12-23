@@ -205,7 +205,7 @@
       if (!raw) return;
       const saved = JSON.parse(raw);
       annotator.value = saved.annotator_id || "";
-      labels = saved.labels || {};
+      labels = Object.assign({}, labels, saved.labels || {});
       index = Number.isInteger(saved.index) ? saved.index : 0;
       if (index < 0 || index >= questions.length) index = 0;
     } catch (err) {
@@ -284,7 +284,8 @@
         question_id: question_id,
         pair_id: pair_id,
         question_text: question_text,
-        jd_text: String(row.jd_text || "")
+        jd_text: String(row.jd_text || ""),
+        human_competency: String(row.human_competency || "")
       };
     });
   }
@@ -359,6 +360,11 @@
     questions = normalise(rows);
     sourceName = name;
     labels = {};
+    questions.forEach((q) => {
+      if (ALLOWED.has(q.human_competency)) {
+        labels[q.question_id] = q.human_competency;
+      }
+    });
     index = 0;
     restore();
     render();

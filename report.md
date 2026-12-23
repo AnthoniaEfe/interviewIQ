@@ -39,6 +39,8 @@ A preprocessing audit was run over the four sources. From `data/processed/cleani
 
 The same QA script was retried on 2026-12-23. The PII counts were unchanged: 21 Djinni CV messenger hits, 12 Djinni JD messenger hits, 8 SkillSpan hits, 640 JobFit CV hits, and 1,596 JobFit job hits. Reproducibility, lexicon isolation, and JobFit/Djinni separation still passed. Processed freeze hashes still matched. The preprocessing gate remains failed. No processed text was rewritten in that retry.
 
+On 2026-12-23 Djinni Step B was applied. *Boilerplate* is repeated non-job material such as benefits or a company description. From `data/processed/step_b_report.json`, CV Step B kept 141,718 of 141,724 CVs after dropping 6 near-duplicates, and JD Step B kept 95,272 of 110,091 JDs after dropping 14,639 company-and-title reposts and 180 near-duplicates. All 300 frozen CVs and 300 frozen JDs were retained. Forty-two frozen JDs would have been collapsed as reposts and were kept as exceptions. `cv_text_llm` is capped at 1,024 tokens and `jd_text_llm` at 1,536 tokens. Those texts are joined to the frozen pairs through `data/splits/pair_llm_texts.parquet`. The messenger pattern was tightened so technology compounds such as Signal-R are not treated as contacts. Partially masked telephone numbers are now redacted. JobFit and SkillSpan processed texts were anonymised, and processed JobFit identifiers no longer store the official path. The 50-row audit in `data/interim/pii_audit.csv` was reviewed by the agent; that review is not an independent human audit. spaCy and `en_core_web_sm` are installed, and Step B leaves `pii.use_spacy` false because PERSON tags on frozen pairs were mostly technologies.
+
 ### 4.5 Pair construction and frozen splits (Phase 0.4)
 
 A *sentence embedding* is a numeric vector that places a text in a space where similar meanings lie close together. *Cosine similarity* is the cosine of the angle between two such vectors. Phase 0.4 constructed 300 Djinni CV–JD pairs because the source tables share only a coarse `Primary Keyword` and have no native link. Candidate CVs and JDs were sampled with seed 42, near-duplicate extras in each candidate pool were dropped, and texts were encoded locally with `sentence-transformers/all-MiniLM-L6-v2`. Strong and partial pairs keep the same keyword. Within each keyword, strong pairs use similarity at or above the 0.67 quantile of same-keyword candidate scores, and partial pairs use the band from the 0.33 quantile up to that strong cut. Weak pairs join different keywords and prefer lower similarity. These tiers are sampling strata, not gold gap labels. Each of the 31 shared keywords contributed 3 or 4 pairs in each tier.
@@ -89,13 +91,30 @@ Live run `20261223-002314-p0-pilot-live` then completed all 10 pairs with `class
 
 Supporting automatic metrics from `pilot_outputs.json` are descriptive only. Mean coverage fraction was 0.50, mean L1 budget deviation was 5.60, and mean normalised entropy was 0.455. Two sets used a single competency for all six questions. Mean automatic relevance against the job description was 0.340. Mean pairwise similarity was 0.356, and redundancy rates were 0.0 at every reported threshold from 0.70 to 0.90. These figures used `embeddings.filter_model` because `eval_model` is TBD. Human relevance remains TBD. GLM labels are unvalidated against human competency labels. The figures therefore do not support a claim about baseline quality or treatment effect.
 
-After the completed pilot, `classifier.max_tokens` was raised to 2048. Dry-run `20261223-003449-p0-pilot-dry` estimated 20 calls, 14,791 input tokens, 61,440 output tokens as an upper bound, and $0.03258585. Cumulative paid cost is $0.0075493, or $0.00075493 per completed pilot question set when the earlier cached generation is included. The three named gate checks are met. The SkillSpan extractor is now recorded as the JobBERT hybrid. Phase 0 remains open because gold labels, classifier human validation, and preprocessing QA are unfinished. Phase 1 was not started. The checklist is in `docs/phase0_plan.md`.
+After the completed pilot, `classifier.max_tokens` was raised to 2048. Dry-run `20261223-003449-p0-pilot-dry` estimated 20 calls, 14,791 input tokens, 61,440 output tokens as an upper bound, and $0.03258585. Cumulative paid cost after that pilot was $0.0075493, or $0.00075493 per completed pilot question set when the earlier cached generation is included. The three named gate checks are met. The SkillSpan extractor is now recorded as the JobBERT hybrid. Phase 1 was not started. The checklist is in `docs/phase0_plan.md`.
+
+Later Phase 0 runs on 2026-12-23 added $0.0011116 for additional validation questions and $0.0027998 for v2 classification. Cumulative paid cost is $0.0114607 (`docs/costs.md`). Preprocessing QA subsequently passed. Phase 0 remains open because classifier human validation covers 60 of 102 questions.
 
 Limitations noticed in this run: the classifier prompt does not name the required JSON fields, so the first GLM reply failed schema validation on every pair; supporting embeddings reused the pairing model; and the draft 6-question sets are not the Phase 1 baseline.
 
 On 2026-12-23 a Phase 1.0 readiness check re-verified the frozen splits and the processed CV/JD freeze hashes. Dry-run `20261223-191928-p0-pilot-dry` again estimated 20 calls and an upper-bound cost of $0.03258585. The decision log now states that Phase 1 does not depend on extractor choice or gap annotation. Classifier accuracy, macro-F1, and kappa against human labels remain TBD. `judge.max_tokens` and `embeddings.eval_model` remain TBD. Phase 1 work was not started.
 
 Later on 2026-12-23, `judge.max_tokens` was observed as 2048 and `embeddings.eval_model` as `BAAI/bge-large-en-v1.5`. A standalone browser page, `data/annotations/competency_labeler.html`, was added so a human annotator can label interview questions and download all results as CSV. The default page contains the 60 draft questions from `20261223-002314-p0-pilot-live` with model labels omitted. No human competency labels have been collected.
+
+Later on 2026-12-23 the classifier prompt was versioned as `prompts/classify_competency_v2.md`, which names `items`, `id`, and `competency`. Human labels for the 60 pilot draft questions were imported from a downloaded CSV into `data/annotations/competency_human_labels_A.csv`. The labels are from annotator A: technical 29, situational 16, behavioural 12, role_specific 2, and cultural_motivational 1. The existing 60 questions were generated before Step B, from the frozen `cv_text` and `jd_text` columns.
+
+Live run `20261223-232103-p0-validation-questions` generated 42 additional questions from 7 unused dev pairs using the sidecar llm texts. The validation set is 102 questions. Logged cost was $0.0011116. Those 42 questions have no human labels.
+
+Live run `20261223-232206-p0-classify-questions` classified the 60 human-labelled questions with `classify_competency_v2`. All 10 classifier calls finished with `finish_reason=stop` on the first attempt. Logged cost was $0.0027998. Against annotator A, accuracy was 0.65, macro-F1 was 0.649, and Cohen's kappa was 0.500 (`data/annotations/classifier_eval.json`). This is moderate agreement on a single-annotator subset of 60 questions. It does not establish classifier validity for the full validation set, because 42 questions remain unlabelled and two competency classes have only one or two human labels. Humans remain primary. No confidence interval was computed.
+
+| quantity | value | source |
+|---|---|---|
+| n labelled | 60 | `data/annotations/competency_human_labels_A.csv` |
+| accuracy | 0.65 | `data/annotations/classifier_eval.json` |
+| macro-F1 | 0.649 | `data/annotations/classifier_eval.json` |
+| Cohen's kappa | 0.500 | `data/annotations/classifier_eval.json` |
+
+The preprocessing QA gate passed. The Phase 0 gate is still not marked passed, because 42 of 102 classifier-validation questions have no human labels.
 
 
 ## 5. Implementation

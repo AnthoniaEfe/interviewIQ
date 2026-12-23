@@ -45,8 +45,13 @@ def main() -> int:
     args = parser.parse_args()
     human = _read_table(args.human)
     predicted = _read_table(args.predicted)
+    if "question_id" not in predicted.columns and "id" in predicted.columns:
+        predicted = predicted.rename(columns={"id": "question_id"})
+    if "question_id" not in human.columns and "id" in human.columns:
+        human = human.rename(columns={"id": "question_id"})
     human_col = "human_competency" if "human_competency" in human.columns else "competency"
     pred_col = "competency" if "competency" in predicted.columns else "predicted_competency"
+    human = human[human[human_col].fillna("").astype(str).str.strip().ne("")].copy()
     merged = human.merge(predicted, on="question_id", suffixes=("_human", "_pred"))
     if merged.empty:
         print("No overlapping question_id values.", file=sys.stderr)

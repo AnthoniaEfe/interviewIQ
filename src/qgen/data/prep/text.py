@@ -52,6 +52,8 @@ def normalise_unicode(text: str | None) -> str:
     if text is None:
         return ""
     value = str(text)
+    if value.isascii():
+        return value
     if ftfy is not None:
         value = ftfy.fix_text(value)
     else:

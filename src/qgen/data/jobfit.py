@@ -15,6 +15,7 @@ more closely than a second judge already does.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -54,6 +55,9 @@ TEXT_FIX_RULE = (
     "each line, then strip the document. Markdown and frontmatter are kept."
 )
 CV_HEADING_NAME_RE = re.compile(r"^#{1,2}\s+(.+)$")
+JOBFIT_ROLE_EMPLOYER_RE = re.compile(
+    r"(?m)^(#{2,4}\s+[^\n—–|]+?\s+[—–]\s+)([A-Z][^\n(]*)",
+)
 EMAIL_PLACEHOLDER_RE = re.compile(r"\[email\s+protected\]", re.IGNORECASE)
 
 PAIR_COLUMNS = [
@@ -97,6 +101,13 @@ def fix_jobfit_text(text: str | None) -> str:
     value = value.replace("\r\n", "\n").replace("\r", "\n")
     value = "\n".join(line.rstrip() for line in value.split("\n"))
     return value.strip()
+
+
+def anonymised_jobfit_id(relative: str) -> str:
+    """Stable processed identifier. Official paths contain person and company names."""
+    digest = hashlib.sha256(str(relative).encode("utf-8")).hexdigest()[:16]
+    kind = "cv" if str(relative).startswith("cvs/") else "job"
+    return f"jobfit_{kind}_{digest}"
 
 
 def pair_id_for(cv_id: str, job_id: str) -> str:
@@ -154,6 +165,46 @@ def _cv_heading_name(text: str) -> str | None:
         match = CV_HEADING_NAME_RE.match(stripped)
         return match.group(1).strip() if match else None
     return None
+
+
+def _redact_jobfit_header_name(text: str) -> str:
+    """Replace the CV heading name, and later copies of that name, with [NAME]."""
+    lines = text.splitlines()
+    name = ""
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        match = CV_HEADING_NAME_RE.match(stripped)
+        if match is None:
+            break
+        heading = match.group(1).strip()
+        candidate = re.split(r"\s+[|·—-]\s+", heading, maxsplit=1)[0].strip()
+        words = candidate.split()
+        if 1 <= len(words) <= 4 and all(word[:1].isupper() for word in words):
+            name = candidate
+            lines[index] = line.replace(candidate, "[NAME]", 1)
+        break
+    value = "\n".join(lines)
+    if name:
+        value = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "[NAME]", value)
+    value = JOBFIT_ROLE_EMPLOYER_RE.sub(lambda m: f"{m.group(1)}[COMPANY]", value)
+    return value
+
+
+def _redact_jobfit_company(text: str) -> str:
+    """Replace the company named in a JobFit job front-matter block."""
+    match = re.search(r"(?m)^company:\s*(.+?)\s*$", text)
+    if match is None:
+        return text
+    company = match.group(1).strip().strip("'\"")
+    if len(company) < 2:
+        return text
+    value = re.sub(rf"(?<!\w){re.escape(company)}(?!\w)", "[COMPANY]", text, flags=re.IGNORECASE)
+    first = company.split()[0]
+    if len(first) >= 3 and first.lower() not in {"the", "and"}:
+        value = re.sub(rf"(?<!\w){re.escape(first)}(?!\w)", "[COMPANY]", value)
+    return value
 
 
 def _pii_report(texts: Sequence[str], *, kind: str) -> dict[str, Any]:
@@ -518,12 +569,12 @@ def validate_join_integrity(
     split_of: dict[tuple[str, str], str] = {}
     for split, rows in splits.items():
         for row in rows:
-            key = (str(row["cv"]), str(row["job"]))
+            key = (anonymised_jobfit_id(str(row["cv"])), anonymised_jobfit_id(str(row["job"])))
             if key in split_of:
                 raise JobFitJoinError(f"Split key {key} is not unique.")
             split_of[key] = split
             split_keys.append(key)
-    label_set = set(label_keys)
+    label_set = {(anonymised_jobfit_id(cv), anonymised_jobfit_id(job)) for cv, job in label_keys}
     split_set = set(split_keys)
     if label_set != split_set:
         missing = sorted(label_set - split_set)[:5]
@@ -574,7 +625,14 @@ def build_jobfit_pairs(project_root: Path | None = None) -> pd.DataFrame:
             path = raw / relative
             if not path.is_file():
                 raise JobFitJoinError(f"Document file missing for id {relative}.")
-            text_cache[relative] = fix_jobfit_text(read_text(path))
+            from qgen.data.prep.pii import scrub_pii
+
+            cleaned = scrub_pii(fix_jobfit_text(read_text(path)), use_spacy=False)[0]
+            if relative.startswith("cvs/"):
+                cleaned = _redact_jobfit_header_name(cleaned)
+            elif relative.startswith("jobs/"):
+                cleaned = _redact_jobfit_company(cleaned)
+            text_cache[relative] = cleaned
         return text_cache[relative]
 
     records: list[dict[str, Any]] = []
@@ -585,10 +643,12 @@ def build_jobfit_pairs(project_root: Path | None = None) -> pd.DataFrame:
         if key not in split_map:
             raise JobFitJoinError(f"Label {key} is not in any official split.")
         second = doubles.get(key)
+        public_cv = anonymised_jobfit_id(cv_id)
+        public_job = anonymised_jobfit_id(job_id)
         record: dict[str, Any] = {
-            "pair_id": pair_id_for(cv_id, job_id),
-            "cv_id": cv_id,
-            "job_id": job_id,
+            "pair_id": pair_id_for(public_cv, public_job),
+            "cv_id": public_cv,
+            "job_id": public_job,
             "split": split_map[key],
             "cv_text": document_text(cv_id),
             "job_text": document_text(job_id),
@@ -667,7 +727,8 @@ def convert_jobfit(project_root: Path | None = None) -> dict[str, Any]:
             "split_sizes": {split: int((frame["split"] == split).sum()) for split in SPLITS},
             "double_rated": int(frame["is_double_rated"].sum()),
             "text_fix_rule": TEXT_FIX_RULE,
-            "pii_rewritten": False,
+            "pii_rewritten": True,
+            "id_rule": "sha256 of the official relative path; official paths contain names",
         },
         {
             "step": "agreement",

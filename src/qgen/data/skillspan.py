@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import unicodedata
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -209,9 +210,42 @@ def inspect_skillspan(project_root: Path | None = None) -> dict[str, Any]:
     return report
 
 
+def anonymise_tokens(tokens: Sequence[str]) -> list[str]:
+    """Replace tokens covered by a PII match. Token count stays the same."""
+    from qgen.data.anonymise import EMAIL_RE, HANDLE_RE, HONORIFIC_NAME_RE, LABELLED_NAME_RE, PHONE_RE, SKYPE_RE, SOCIAL_URL_RE, URL_RE, _looks_like_phone
+    from qgen.data.prep.pii import MASKED_PHONE_RE, MESSENGER_RE, TELEGRAM_HANDLE_RE
+
+    values = [str(token) for token in tokens]
+    text = detokenise(values)
+    offsets = token_offsets(values)
+    replacements: dict[int, str] = {}
+
+    def cover(pattern: re.Pattern[str], placeholder: str, predicate=None) -> None:
+        for match in pattern.finditer(text):
+            if predicate is not None and not predicate(match.group(0)):
+                continue
+            start, end = match.span()
+            for index, (tok_start, tok_end) in enumerate(offsets):
+                if tok_start < end and tok_end > start:
+                    replacements.setdefault(index, placeholder)
+
+    cover(EMAIL_RE, "[EMAIL]")
+    cover(URL_RE, "[URL]")
+    cover(SOCIAL_URL_RE, "[URL]")
+    cover(TELEGRAM_HANDLE_RE, "[URL]")
+    cover(MESSENGER_RE, "[HANDLE]")
+    cover(SKYPE_RE, "[HANDLE]")
+    cover(HANDLE_RE, "[HANDLE]")
+    cover(MASKED_PHONE_RE, "[PHONE]")
+    cover(PHONE_RE, "[PHONE]", _looks_like_phone)
+    cover(LABELLED_NAME_RE, "[NAME]")
+    cover(HONORIFIC_NAME_RE, "[NAME]")
+    return [replacements.get(index, token) for index, token in enumerate(values)]
+
+
 def sentence_to_record(row: Mapping[str, Any], *, split: str, row_index: int) -> dict[str, Any]:
     """Convert one official JSON sentence to the processed span record."""
-    tokens = [str(token) for token in row["tokens"]]
+    tokens = anonymise_tokens([str(token) for token in row["tokens"]])
     text = detokenise(tokens)
     offsets = token_offsets(tokens)
     spans: list[dict[str, Any]] = []

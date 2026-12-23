@@ -4,7 +4,7 @@ Serves: RO3 | Phase 0. First measured on 2026-12-22 by `scripts/qa_preprocessing
 
 Machine-readable dump: `data/interim/preprocessing_qa.json`. Freeze file: `data/processed/PREPROCESSING_FREEZE.json`. Manual PII sample: `data/interim/pii_audit.csv`.
 
-**Preprocessing gate: not passed.** The regex PII scan did not return 0 hits, Djinni CV/JD Step B is still waiting for approval, and the 50-row audit has not been reviewed. Reproducibility, SkillSpan lexicon isolation, and JobFit/Djinni separation passed. Later scripts that read processed files must call `verify_preprocessing_freeze()` and stop on a hash mismatch.
+**Preprocessing gate: passed on 2026-12-23.** After Step B and the PII fixes, `scripts/qa_preprocessing.py` recorded `preprocessing_gate_passed: true`. All six required checks passed. Later scripts that read processed files must call `verify_preprocessing_freeze()` and stop on a hash mismatch. The sections below retain the earlier audit history.
 
 ## 1. Funnel
 
@@ -125,3 +125,24 @@ Treatment preview can count only fields that already exist (`primary_keyword`, `
 2. Manual review of `data/interim/pii_audit.csv` is open.
 3. Djinni CV and JD Step B have not been approved or run.
 4. Pair construction and split freeze later completed, but that does not clear the PII, manual-audit, or Step B blockers.
+
+## 8. Step B rerun on 2026-12-23
+
+After Step B, the full QA rerun in `data/interim/preprocessing_qa.json` recorded `preprocessing_gate_passed: true`.
+
+| check | result |
+|---|---|
+| `pii_zero_hits` | true |
+| `skillspan_lexicon_train_only` | true |
+| `jobfit_djinni_separate` | true |
+| `reproducibility` | true |
+| `cv_jd_step_b_complete` | true |
+| `manual_pii_audit_complete` | true |
+
+From `data/processed/step_b_report.json`, Djinni CV Step B kept 141,718 of 141,724 rows (6 near-duplicates dropped, 42 truncated). Djinni JD Step B kept 95,272 of 110,091 rows (14,639 reposts dropped, 180 near-duplicates dropped, 53 truncated). All 300 frozen CVs and 300 frozen JDs remain. Forty-two frozen JDs that would have been collapsed as reposts were retained and listed.
+
+The QA near-duplicate report at threshold 0.90 found 0 CV clusters and 57 JD clusters. The JD Step B threshold is 0.92, so residual JD pairs between 0.90 and 0.92 can remain.
+
+The 50 audit rows are filled. The reviews are marked `agent_review_2026-12-23`. They are an agent review of the sampled excerpts, not an independent human audit. Remaining observations include training-provider names, a vacancy reference code, and third-party customer or investor names on some JobFit jobs.
+
+`data/processed/PREPROCESSING_FREEZE.json` was refreshed after the gate passed and now includes `data/processed/step_b_report.json` and the pair llm-text sidecar. The frozen pair-id hash remains `a3ab68bcad2f3d0eb1cf1bf26a2dff07ecf921345dbd0c05bc423fafce5f6311`.

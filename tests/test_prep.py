@@ -97,6 +97,21 @@ def test_scan_for_pii_reports_matches_without_rewriting() -> None:
     assert report["total"] >= 1
 
 
+def test_messenger_regex_ignores_technology_compounds() -> None:
+    text = "Built Signal-R hubs and signal-slot handlers. Skype\n\n- English"
+    report = scan_for_pii(text, use_spacy=False)
+    assert report["counts"]["MESSENGER"] == 0
+    contact = scan_for_pii("skype: ada.lovelace\ntelegram - ada_lovelace", use_spacy=False)
+    assert contact["counts"]["MESSENGER"] >= 2
+
+
+def test_masked_phone_with_single_digit_group_is_redacted() -> None:
+    scrubbed, counts = scrub_pii("Call +61 4XX XXX XXX today.", use_spacy=False)
+    assert "+61 4XX XXX XXX" not in scrubbed
+    assert "[PHONE]" in scrubbed
+    assert counts["PHONE"] >= 1
+
+
 def test_phone_scan_ignores_year_ranges() -> None:
     scrubbed, counts = scrub_pii("Worked 2018-2022 with Python 3.11.2", use_spacy=False)
     assert counts["PHONE"] == 0

@@ -39,6 +39,16 @@ class FakeClient:
         )
 
 
+def test_classifier_prompt_names_required_json_fields() -> None:
+    config = load_competency_config(ROOT)
+    prompt_path = ROOT / str(config["classifier"]["prompt"])
+    assert prompt_path.name == "classify_competency_v2.md"
+    prompt = prompt_path.read_text(encoding="utf-8")
+    assert '"items"' in prompt
+    assert '"id"' in prompt
+    assert '"competency"' in prompt
+
+
 def test_budget_config_loads_and_rejects_bad_sum() -> None:
     config = load_competency_config(ROOT)
     assert tuple(config["dimensions"]) == DIMENSIONS

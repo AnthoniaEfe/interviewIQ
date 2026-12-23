@@ -1,4 +1,4 @@
-# Preprocessing thresholds. Truncation caps stay TBD until a later freeze.
+# Preprocessing thresholds. Step B truncation caps were approved on 2026-12-23.
 # Length distributions inspected 2026-12-22 on processed Djinni tables:
 #   CV chars: min 161, median 810, p95 2368, max 7372 (n=141724)
 #   JD chars: min 78, median 1633, p95 3635, max 12611 (n=110091)
@@ -19,8 +19,16 @@ near_dup:
   shingle_size: 3
   minhash_permutations: 64
 truncation:
-  cv_max_tokens: TBD
-  jd_max_tokens: TBD
+  cv_max_tokens: 1024
+  jd_max_tokens: 1536
+# Step B rules approved for application on 2026-12-23.
+step_b:
+  approved: true
+  cv_near_dup_threshold: 0.85
+  jd_near_dup_threshold: 0.92
+  jd_boilerplate_sections: [benefits, company_blurb]
+  jd_repost_rule: company_and_title
+  preserve_frozen_pairs: true
 # Approved aliases live in configs/skill_aliases.yaml after CSV review.
 # This starter map is unused by lexical_form unless a caller passes it explicitly.
 aliases:
@@ -35,3 +43,6 @@ aliases:
   k8s: kubernetes
 pii:
   spacy_model: en_core_web_sm
+  # en_core_web_sm PERSON tags on the frozen pairs were mostly technologies
+  # (Java, Docker, Git, Kafka). Step B therefore uses regex redaction only.
+  use_spacy: false

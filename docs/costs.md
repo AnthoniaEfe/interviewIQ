@@ -18,6 +18,10 @@ Paid calls began on 2026-12-23. Dry-run rows are estimates and do not change cum
 | 2026-12-23 | 20261223-002852-p0-pilot-cache | p0 | pilot | draft-baseline | 20 | 20456 | 4075 | 0.00 | 0.0075493 | 5 | 4.9924507 |
 | 2026-12-23 | 20261223-003449-p0-pilot-dry | p0 | pilot | draft-baseline | 20 (estimate) | 14791 (estimate) | 61440 upper bound | 0.03258585 estimate / 0 actual | 0.0075493 | 5 | 4.9924507 |
 | 2026-12-23 | 20261223-191928-p0-pilot-dry | p0 | pilot | draft-baseline | 20 (estimate) | 14791 (estimate) | 61440 upper bound | 0.03258585 estimate / 0 actual | 0.0075493 | 5 | 4.9924507 |
+| 2026-12-23 | 20261223-232103-p0-validation-questions | p0 | validation_questions | draft | 7 | 4676 | 1288 | 0.0011116 | 0.0086609 | 5 | 4.9913391 |
+| 2026-12-23 | 20261223-232206-p0-classify-questions | p0 | classify_questions | classifier | 10 | 9092 | 2872 | 0.0027998 | 0.0114607 | 5 | 4.9885393 |
+| 2026-12-23 | 20261223-232515-p0-pilot-dry | p0 | pilot | draft-baseline | 20 (estimate) | 13937 (estimate) | 61440 upper bound | 0.03249025 estimate / 0 actual | 0.0114607 | 5 | 4.9885393 |
+| 2026-12-23 | 20261223-232900-p0-pilot-dry | p0 | pilot | draft-baseline | 20 (estimate) | 13937 (estimate) | 61440 upper bound | 0.03249025 estimate / 0 actual | 0.0114607 | 5 | 4.9885393 |
 
 Notes:
 - `20261223-001351-p0-pilot-live` logged one failed Luna call (`max_tokens` rejected) at $0.00. Cache re-run did not start.
@@ -26,5 +30,7 @@ Notes:
 - `20261223-002852-p0-pilot-cache` re-ran the same 10 pairs. All 20 calls were cache hits, outputs were identical, and cost was $0.00.
 - `20261223-003449-p0-pilot-dry` is the refreshed upper bound after `classifier.max_tokens` was raised to 2048. No live call was made for that dry-run.
 - `20261223-191928-p0-pilot-dry` repeated that dry-run during the Phase 1.0 readiness check. No live call was made.
-- Cumulative project cost is $0.0075493. Phase 0 remaining budget is $4.9924507 of $5.
+- `20261223-232103-p0-validation-questions` generated 42 additional dev questions. Logged cost $0.0011116.
+- `20261223-232206-p0-classify-questions` classified the 60 human-labelled questions with `classify_competency_v2`. All 10 classifier calls finished with `finish_reason=stop` on the first attempt. Logged cost $0.0027998.
+- Cumulative project cost is $0.0114607. Phase 0 remaining budget is $4.9885393 of $5.
 - Cost per completed pilot question set, counting the earlier cached generation, is $0.0075493 / 10 = $0.00075493. This is a Phase 0 draft-pilot figure, not the Phase 1 baseline cost.

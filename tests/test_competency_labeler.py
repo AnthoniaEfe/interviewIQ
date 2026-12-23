@@ -38,14 +38,15 @@ def test_pilot_export_hides_model_labels(tmp_path: Path) -> None:
     assert "\\u003c/script> caching." in page
     embedded = page.split('id="embedded-questions" type="application/json">', 1)[1].split("</script>", 1)[0]
     payload = json.loads(embedded)
-    assert set(payload["questions"][0]) == {"question_id", "pair_id", "question_text", "jd_text"}
+    assert set(payload["questions"][0]) == {"question_id", "pair_id", "question_text", "jd_text", "human_competency"}
+    assert payload["questions"][0]["human_competency"] == ""
     assert payload["questions"][0]["question_text"] == "Explain </script> caching."
     assert "Download all results" in page
     for label in ("technical", "behavioural", "situational", "cultural_motivational", "role_specific"):
         assert label in page
 
 
-def test_csv_export_blanks_existing_human_labels(tmp_path: Path) -> None:
+def test_csv_export_keeps_existing_human_labels(tmp_path: Path) -> None:
     source = tmp_path / "questions.csv"
     with source.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=labeler.QUESTION_FIELDS)
@@ -61,9 +62,9 @@ def test_csv_export_blanks_existing_human_labels(tmp_path: Path) -> None:
         )
     rows = labeler.questions_from_csv(source, {"p1": "Team lead role."})
     assert rows[0]["jd_text"] == "Team lead role."
-    assert rows[0]["human_competency"] == ""
+    assert rows[0]["human_competency"] == "technical"
     out = tmp_path / "out.csv"
     labeler.write_questions_csv(out, rows)
     exported = list(csv.DictReader(out.open(encoding="utf-8")))
-    assert exported[0]["human_competency"] == ""
+    assert exported[0]["human_competency"] == "technical"
     assert list(exported[0].keys()) == labeler.QUESTION_FIELDS

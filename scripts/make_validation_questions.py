@@ -29,6 +29,7 @@ if str(ROOT / "src") not in sys.path:
 
 from qgen.config import ConfigError, ModelPrice, is_unset, load_yaml
 from qgen.data.freeze import verify_preprocessing_freeze
+from qgen.data.pair_llm import load_pairs_with_llm_texts
 from qgen.data.splits import verify_splits
 from qgen.evaluation.competency import (
     DRAFT_GENERATION_SCHEMA,
@@ -78,8 +79,8 @@ def planned_generation_calls(pairs: pd.DataFrame, prompt: str, n_questions: int)
                 "pair_id": str(row.pair_id),
                 "messages": build_draft_generation_messages(
                     prompt,
-                    cv_text=str(row.cv_text),
-                    jd_text=str(row.jd_text),
+                    cv_text=str(row.cv_text_llm),
+                    jd_text=str(row.jd_text_llm),
                     n_questions=n_questions,
                 ),
                 "max_tokens": DEFAULT_MAX_TOKENS,
@@ -126,20 +127,31 @@ def price_calls(model: str, calls: list[dict]) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Make classifier-validation questions.")
     parser.add_argument("--live", action="store_true", help="Call the generation model after approval.")
+    parser.add_argument(
+        "--exclude-questions",
+        type=Path,
+        default=None,
+        help="CSV of already drafted questions. Their pairs are not sampled again.",
+    )
+    parser.add_argument("--n-pairs", type=int, default=None, help="Override validation.n_pairs.")
     args = parser.parse_args()
 
     verify_preprocessing_freeze(ROOT)
     verify_splits(ROOT / "data" / "splits")
     config = load_competency_config(ROOT)
     validation = config["validation"]
-    n_pairs = int(validation["n_pairs"])
+    n_pairs = int(args.n_pairs if args.n_pairs is not None else validation["n_pairs"])
     questions_per_pair = int(validation["questions_per_pair"])
     seed = int(validation["seed"])
-    if not 15 <= n_pairs <= 20:
+    if args.n_pairs is None and not 15 <= n_pairs <= 20:
         print("validation.n_pairs must be between 15 and 20.", file=sys.stderr)
         return 2
     prompt, prompt_hash = load_prompt(ROOT / str(validation["draft_prompt"]))
-    pairs = pd.read_parquet(ROOT / "data" / "splits" / "pairs.parquet")
+    pairs = load_pairs_with_llm_texts(ROOT)
+    if args.exclude_questions is not None:
+        existing = pd.read_csv(args.exclude_questions)
+        excluded = set(existing["pair_id"].astype(str))
+        pairs = pairs[~pairs["pair_id"].astype(str).isin(excluded)].copy()
     sampled = sample_dev_pairs(pairs, n_pairs, seed)
     calls = planned_generation_calls(sampled, prompt, questions_per_pair)
     models = load_yaml(ROOT / "configs" / "models.yaml")
@@ -187,7 +199,7 @@ def main() -> int:
                         "question_id": f"{call['pair_id']}::q{index}",
                         "pair_id": call["pair_id"],
                         "question_text": str(question["text"]),
-                        "jd_text": str(pair.jd_text),
+                        "jd_text": str(pair.jd_text_llm),
                         "human_competency": "",
                     }
                 )
@@ -196,6 +208,19 @@ def main() -> int:
 
     out_dir = ROOT / "data" / "annotations"
     out_dir.mkdir(parents=True, exist_ok=True)
+    if args.exclude_questions is not None:
+        previous = pd.read_csv(args.exclude_questions).fillna("")
+        earlier = [
+            {
+                "question_id": str(row["question_id"]),
+                "pair_id": str(row["pair_id"]),
+                "question_text": str(row["question_text"]),
+                "jd_text": str(row["jd_text"]),
+                "human_competency": str(row.get("human_competency") or ""),
+            }
+            for row in previous.to_dict(orient="records")
+        ]
+        rows = earlier + rows
     csv_path = out_dir / "competency_validation_questions.csv"
     with csv_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(

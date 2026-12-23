@@ -28,12 +28,24 @@ from qgen.data.anonymise import (
     _redact_header_name,
 )
 
+# A contact needs a colon, or a hyphen followed by a handle that looks like an account.
+# Hyphenated compounds such as Signal-R, signal-slot, and Viber-bot are not contacts.
 MESSENGER_RE = re.compile(
-    r"\b(?:skype|telegram|whatsapp|viber|signal|discord)\s*[:\-]\s*[A-Za-z0-9._+\-]+",
+    r"\b(?:skype|telegram|whatsapp|viber|signal|discord)"
+    r"(?:"
+    r"[ \t]*:[ \t]*@?[A-Za-z0-9._+][A-Za-z0-9._+\-]*"
+    r"|[ \t]+-[ \t]+@?[A-Za-z0-9._+][A-Za-z0-9._+\-]*"
+    r")",
     re.IGNORECASE,
 )
 TELEGRAM_HANDLE_RE = re.compile(r"(?<!\w)(?:t\.me/|telegram\.me/)[A-Za-z0-9_]{3,}", re.IGNORECASE)
 
+# Partially masked numbers such as +61 4XX XXX XXX still identify a phone contact.
+MASKED_PHONE_RE = re.compile(r"\+\d{1,3}[\s\-.]+[xX*\d]{1,4}(?:[\s\-.]+[xX*\d]{2,4}){2,4}")
+EMPLOYER_RE = re.compile(
+    r"\b(?:[A-Z][\w&.\-]*\s+){0,3}[A-Z][\w&.\-]*\s+"
+    r"(?:Inc\.?|LLC|Ltd\.?|GmbH|OÜ|OU|Corp\.?|Corporation|Limited|S\.A\.|BV|PLC|LLP)\b"
+)
 ENTITY_ORDER = ("EMAIL", "URL", "HANDLE", "MESSENGER", "PHONE", "NAME")
 
 
@@ -122,7 +134,11 @@ def scrub_pii(
     value, messenger_b = _count_sub(SKYPE_RE, value, "[HANDLE]")
     counts["MESSENGER"] = messenger_a + messenger_b
     value, counts["HANDLE"] = _count_sub(HANDLE_RE, value, "[HANDLE]")
+    value, masked = _count_sub(MASKED_PHONE_RE, value, "[PHONE]")
     value, counts["PHONE"] = _scrub_phones(value)
+    counts["PHONE"] += masked
+
+    value, _ = _count_sub(EMPLOYER_RE, value, "[COMPANY]")
 
     name_count = 0
     if use_spacy:
@@ -151,8 +167,10 @@ def scan_for_pii(
     )
     findings["MESSENGER"] = [match.group(0) for match in MESSENGER_RE.finditer(value)]
     findings["HANDLE"] = [match.group(0) for match in HANDLE_RE.finditer(value)]
-    findings["PHONE"] = [
-        match.group(0) for match in PHONE_RE.finditer(value) if _looks_like_phone(match.group(0))
+    masked_phones = [match.group(0) for match in MASKED_PHONE_RE.finditer(value)]
+    phone_text = MASKED_PHONE_RE.sub("[PHONE]", value)
+    findings["PHONE"] = masked_phones + [
+        match.group(0) for match in PHONE_RE.finditer(phone_text) if _looks_like_phone(match.group(0))
     ]
     names = [match.group(0) for match in LABELLED_NAME_RE.finditer(value)]
     names.extend(match.group(0) for match in HONORIFIC_NAME_RE.finditer(value))

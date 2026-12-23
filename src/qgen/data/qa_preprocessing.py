@@ -67,6 +67,9 @@ PROCESSED_FREEZE_FILES = (
     "data/processed/jobfit_pairs.parquet",
     "data/processed/jobfit_agreement.json",
     "data/processed/jobfit.manifest.json",
+    "data/processed/step_b_report.json",
+    "data/splits/pair_llm_texts.parquet",
+    "data/splits/pair_llm_texts.manifest.json",
 )
 
 PREP_SCRIPTS = (
@@ -75,6 +78,7 @@ PREP_SCRIPTS = (
         "data/processed/djinni_jds.parquet",
         "data/processed/cleaning_report.json",
         "data/processed/pii_audit_sample.jsonl",
+        "data/processed/step_b_report.json",
     )),
     ("scripts/prep_djinni_cv.py", (
         "data/interim/djinni_cv_inspect.json",
@@ -188,7 +192,11 @@ def collect_funnel(project_root: Path | None = None) -> dict[str, Any]:
             "steps": [
                 {"step": "raw", "rows": cv_raw},
                 {"step": "phase_0_3_filter_anonymise", "rows": int(cleaning["cv"]["kept_rows"])},
-                {"step": "step_b_approved_preprocess", "rows": None, "status": "not_run_awaiting_approval"},
+                {
+                    "step": "step_b_approved_preprocess",
+                    "rows": (cleaning.get("step_b") or {}).get("cv_kept_rows"),
+                    "status": "applied" if cleaning.get("step_b") else "not_run_awaiting_approval",
+                },
             ],
             "dropped": drop_share(cv_raw, cleaning["cv"]["dropped"]),
             "dropped_total": int(cleaning["cv"]["dropped_total"]),
@@ -199,7 +207,11 @@ def collect_funnel(project_root: Path | None = None) -> dict[str, Any]:
             "steps": [
                 {"step": "raw", "rows": jd_raw},
                 {"step": "phase_0_3_filter_anonymise", "rows": int(cleaning["jd"]["kept_rows"])},
-                {"step": "step_b_approved_preprocess", "rows": None, "status": "not_run_awaiting_approval"},
+                {
+                    "step": "step_b_approved_preprocess",
+                    "rows": (cleaning.get("step_b") or {}).get("jd_kept_rows"),
+                    "status": "applied" if cleaning.get("step_b") else "not_run_awaiting_approval",
+                },
             ],
             "dropped": drop_share(jd_raw, cleaning["jd"]["dropped"]),
             "dropped_total": int(cleaning["jd"]["dropped_total"]),
@@ -376,6 +388,10 @@ def scan_processed_pii(project_root: Path | None = None) -> dict[str, Any]:
     jds = pd.read_parquet(root / "data" / "processed" / "djinni_jds.parquet")
     columns["djinni_cvs.cv_text"] = scan_series("cv", cvs["cv_text"].tolist(), cvs["id"].tolist())
     columns["djinni_jds.jd_text"] = scan_series("jd", jds["jd_text"].tolist(), jds["id"].tolist())
+    if "cv_text_llm" in cvs.columns:
+        columns["djinni_cvs.cv_text_llm"] = scan_series("cv_llm", cvs["cv_text_llm"].tolist(), cvs["id"].tolist())
+    if "jd_text_llm" in jds.columns:
+        columns["djinni_jds.jd_text_llm"] = scan_series("jd_llm", jds["jd_text_llm"].tolist(), jds["id"].tolist())
 
     skill_texts: list[str] = []
     skill_ids: list[str] = []
@@ -452,6 +468,20 @@ def write_pii_audit_csv(project_root: Path | None = None, *, n: int = AUDIT_N, s
     rows = rows[:n]
     path = root / "data" / "interim" / "pii_audit.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
+    previous: dict[tuple[str, str], dict[str, str]] = {}
+    if path.is_file():
+        with path.open(encoding="utf-8", newline="") as handle:
+            for old in csv.DictReader(handle):
+                previous[(str(old.get("dataset") or ""), str(old.get("id") or ""))] = old
+    review_fields = ("review_names", "review_employers", "review_unusual_identifiers", "review_notes")
+    for row in rows:
+        old = previous.get((str(row["dataset"]), str(row["id"])))
+        if old is None:
+            continue
+        if str(old.get("text_excerpt") or "") != str(row["text_excerpt"]):
+            continue
+        for field in review_fields:
+            row[field] = str(old.get(field) or "")
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()) if rows else ["dataset"])
         writer.writeheader()
@@ -758,12 +788,34 @@ def _stable_output_hashes(root: Path, relatives: Sequence[str]) -> dict[str, str
     return hashes
 
 
+def _prep_code_hash(root: Path) -> str:
+    digest = hashlib.sha256()
+    paths = sorted((root / "src" / "qgen" / "data").rglob("*.py"))
+    paths += sorted((root / "configs").glob("*.yaml"))
+    paths += [root / script for script, _ in PREP_SCRIPTS]
+    for path in paths:
+        if path.is_file():
+            digest.update(str(path.relative_to(root)).encode())
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
 def run_reproducibility(project_root: Path | None = None) -> dict[str, Any]:
     root = _root(project_root)
     results = []
     all_match = True
+    progress_path = root / "data" / "interim" / "qa_checkpoints" / "reproducibility_progress.json"
+    progress_path.parent.mkdir(parents=True, exist_ok=True)
+    progress = json.loads(progress_path.read_text(encoding="utf-8")) if progress_path.is_file() else {}
     for script, outputs in PREP_SCRIPTS:
         print(f"QA: reproducibility {script}", flush=True)
+        saved = progress.get(script)
+        current = _stable_output_hashes(root, outputs)
+        code_hash = _prep_code_hash(root)
+        if saved and saved.get("passed") and saved.get("run2") == current and saved.get("code_hash") == code_hash:
+            results.append(saved)
+            print(f"QA: reuse reproducibility {script}", flush=True)
+            continue
         run_hashes = []
         for _ in range(2):
             completed = subprocess.run(
@@ -793,8 +845,11 @@ def run_reproducibility(project_root: Path | None = None) -> dict[str, Any]:
                     "passed": matched,
                     "run1": run_hashes[0],
                     "run2": run_hashes[1],
+                    "code_hash": code_hash,
                 }
             )
+            progress[script] = results[-1]
+            progress_path.write_text(json.dumps(progress, indent=2) + "\n", encoding="utf-8")
     return {"passed": all_match, "scripts": results}
 
 
@@ -804,21 +859,86 @@ def freeze_processed_outputs(project_root: Path | None = None, extra: Mapping[st
     return write_freeze(root, files=files, extra=dict(extra or {}))
 
 
-def run_qa(project_root: Path | None = None, *, rerun_prep: bool = True) -> dict[str, Any]:
+def _step_b_complete(root: Path) -> bool:
+    """True when approved Step B outputs exist on both Djinni tables."""
+    from qgen.data.step_b import step_b_approved
+
+    if not step_b_approved(root):
+        return False
+    cv_path = root / "data" / "processed" / "djinni_cvs.parquet"
+    jd_path = root / "data" / "processed" / "djinni_jds.parquet"
+    report_path = root / "data" / "processed" / "step_b_report.json"
+    if not (cv_path.is_file() and jd_path.is_file() and report_path.is_file()):
+        return False
+    cvs = pd.read_parquet(cv_path)
+    jds = pd.read_parquet(jd_path)
+    return "cv_text_llm" in cvs.columns and "jd_text_llm" in jds.columns
+
+
+def _audit_complete(path: Path) -> bool:
+    """True when every audit row has a completed review."""
+    if not path.is_file():
+        return False
+    with path.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    if not rows:
+        return False
+    fields = ("review_names", "review_employers", "review_unusual_identifiers")
+    return all(all(str(row.get(field) or "").strip() for field in fields) for row in rows)
+
+
+def _checkpoint(root: Path, name: str, compute):
+    """Reuse a finished QA stage when the processed inputs have not changed."""
+    folder = root / "data" / "interim" / "qa_checkpoints"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{name}.json"
+    fingerprint = {
+        relative: file_sha256(root / relative) if (root / relative).is_file() else None
+        for relative in PROCESSED_FREEZE_FILES
+        if relative != "data/processed/PREPROCESSING_FREEZE.json"
+    }
+    fingerprint["configs/prep.yaml"] = file_sha256(root / "configs" / "prep.yaml")
+    fingerprint["prep_code"] = _prep_code_hash(root)
+    if path.is_file():
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        if saved.get("fingerprint") == fingerprint:
+            print(f"QA: reuse checkpoint {name}", flush=True)
+            return saved["payload"]
+    payload = compute()
+    stored = {
+        key: (value.tolist() if isinstance(value, np.ndarray) else value)
+        for key, value in payload.items()
+    } if isinstance(payload, dict) else payload
+    path.write_text(
+        json.dumps({"fingerprint": fingerprint, "payload": stored}, ensure_ascii=False, default=str) + "\n",
+        encoding="utf-8",
+    )
+    return payload
+
+
+def run_qa(
+    project_root: Path | None = None,
+    *,
+    rerun_prep: bool = True,
+    write_freeze_file: bool | None = None,
+) -> dict[str, Any]:
     root = _root(project_root)
     print("QA: funnel", flush=True)
     funnel = collect_funnel(root)
     print("QA: distributions and token counts", flush=True)
-    distributions = collect_distributions(root)
+    distributions = _checkpoint(root, "distributions", lambda: collect_distributions(root))
     print("QA: PII scan", flush=True)
-    pii = scan_processed_pii(root)
+    pii = _checkpoint(root, "pii", lambda: scan_processed_pii(root))
     audit_path = write_pii_audit_csv(root)
     print("QA: leakage and near-duplicates", flush=True)
-    leakage = collect_leakage(root)
+    leakage = _checkpoint(root, "leakage", lambda: collect_leakage(root))
     print("QA: token budget preview", flush=True)
-    tokens = token_budget_preview(root, distributions)
+    tokens = _checkpoint(root, "tokens", lambda: token_budget_preview(root, distributions))
     print("QA: reproducibility" if rerun_prep else "QA: reproducibility skipped", flush=True)
-    repro = run_reproducibility(root) if rerun_prep else {"passed": None, "skipped": True}
+    if rerun_prep:
+        repro = _checkpoint(root, "reproducibility", lambda: run_reproducibility(root))
+    else:
+        repro = {"passed": None, "skipped": True}
 
     public_distributions = {
         key: value for key, value in distributions.items() if not str(key).startswith("_")
@@ -828,9 +948,9 @@ def run_qa(project_root: Path | None = None, *, rerun_prep: bool = True) -> dict
         "skillspan_lexicon_train_only": bool(leakage["skillspan_lexicon"]["passed"]),
         "jobfit_djinni_separate": bool(leakage["jobfit_djinni_separation"]["passed"]),
         "reproducibility": bool(repro.get("passed")) if rerun_prep else False,
-        "cv_jd_step_b_complete": False,
-        "manual_pii_audit_complete": False,
-        "pair_construction_started": False,
+        "cv_jd_step_b_complete": _step_b_complete(root),
+        "manual_pii_audit_complete": _audit_complete(audit_path),
+        "pair_construction_started": (root / "data" / "splits" / "pairs.parquet").is_file(),
     }
     gate_passed = all(
         [
@@ -852,7 +972,7 @@ def run_qa(project_root: Path | None = None, *, rerun_prep: bool = True) -> dict
         "reproducibility": repro,
         "checks": checks,
         "preprocessing_gate_passed": gate_passed,
-        "pair_construction": "not_started",
+        "pair_construction": "frozen" if checks["pair_construction_started"] else "not_started",
     }
     interim = root / "data" / "interim"
     interim.mkdir(parents=True, exist_ok=True)
@@ -860,13 +980,17 @@ def run_qa(project_root: Path | None = None, *, rerun_prep: bool = True) -> dict
         json.dumps(report, indent=2, ensure_ascii=False, default=str) + "\n",
         encoding="utf-8",
     )
-    freeze = freeze_processed_outputs(
-        root,
-        extra={
-            "preprocessing_gate_passed": gate_passed,
-            "checks": checks,
-            "note": "Later scripts must verify these hashes and fail on mismatch.",
-        },
-    )
-    report["freeze"] = freeze
+    should_freeze = gate_passed if write_freeze_file is None else write_freeze_file
+    if should_freeze:
+        freeze = freeze_processed_outputs(
+            root,
+            extra={
+                "preprocessing_gate_passed": gate_passed,
+                "checks": checks,
+                "note": "Later scripts must verify these hashes and fail on mismatch.",
+            },
+        )
+        report["freeze"] = freeze
+    else:
+        report["freeze"] = {"written": False, "reason": "preprocessing gate has not passed"}
     return report

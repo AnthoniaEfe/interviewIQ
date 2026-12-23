@@ -47,7 +47,10 @@ flowchart LR
 | `scripts/smoke_llm.py` | Dry-run (default) or live smoke, max 3 calls per provider | RO3 | configs, `.env` | printed estimate or live logs | N |
 | `src/qgen/data/loaders.py` | Read-only loaders for Djinni, SkillSpan, and JobFit raw files | RO1, RO3 | `data/raw/**` | dataframes, JSON rows, file lists | N |
 | `src/qgen/data/anonymise.py` | Deterministic PII redaction for emails, phones, URLs, handles, names, company literals | RO1, RO3 | raw text, optional company string | anonymised text | N |
-| `src/qgen/data/djinni.py` | Filter Djinni rows by IT keyword and CV length; write processed tables and audit sample | RO1, RO3 | raw Djinni tables, `configs/data.yaml` | processed parquet, `cleaning_report.json`, audit JSONL | N |
+| `src/qgen/data/djinni.py` | Filter Djinni rows by IT keyword and CV length; apply approved Step B; write processed tables and audit sample | RO1, RO3 | raw Djinni tables, `configs/data.yaml`, `configs/prep.yaml` | processed parquet, `cleaning_report.json`, audit JSONL | N |
+| `src/qgen/data/step_b.py` | Build `cv_text_llm` and `jd_text_llm`; drop near-duplicates and JD reposts without dropping frozen documents | RO1, RO3 | cleaned Djinni tables, `configs/prep.yaml`, frozen pairs | Step B columns, `step_b_report.json` | N |
+| `src/qgen/data/pair_llm.py` | Attach Step B llm texts to frozen pairs by `pair_id` without rewriting `pairs.parquet` | RO3 | frozen pairs, processed Djinni tables | `data/splits/pair_llm_texts.parquet` | N |
+| `scripts/build_pair_llm_texts.py` | Write the llm-text sidecar and its manifest | RO3 | frozen pairs, Step B tables | sidecar parquet and manifest | N |
 | `scripts/download_data.py` | Fetch source datasets into `data/raw/` and mark them read-only | RO1, RO3 | Hugging Face / GitHub | immutable raw copies + `SOURCE.json` | N |
 | `scripts/clean_djinni.py` | Run Djinni cleaning with no LLM calls | RO1, RO3 | raw Djinni + `configs/data.yaml` | `data/processed/djinni_{cvs,jds}.parquet` | N |
 | `src/qgen/data/prep/text.py` | Unicode/mojibake repair, whitespace, HTML/Markdown strip, light and lexical forms | RO3 | raw text, optional aliases | cleaned or lexical string | N |
@@ -58,10 +61,10 @@ flowchart LR
 | `src/qgen/data/prep/pii.py` | Regex PII scrubbers plus spaCy PERSON when the model is installed | RO3 | text | scrubbed text, entity counts; audit scan | N |
 | `src/qgen/data/prep/tokens.py` | Token counts for budget estimates | RO3 | text, model name | integer token count | N |
 | `src/qgen/data/prep/manifest.py` | Preprocessing manifest with file hashes, config hash, git commit, step counts | RO3 | paths, config, step counts | manifest JSON | N |
-| `src/qgen/data/djinni_cv.py` | Inspect raw Djinni CVs (Step A); Step B preprocessing waits for approved thresholds | RO1, RO3 | raw CV table, `configs/prep.yaml` | `data/interim/djinni_cv_inspect.json` | N |
-| `scripts/prep_djinni_cv.py` | Run CV inspect and stop; refuse Step B until approval | RO1, RO3 | raw Djinni CVs | inspect JSON and anonymised examples | N |
-| `src/qgen/data/djinni_jd.py` | Inspect raw Djinni JDs (Step A); Step B preprocessing waits for approved rules | RO1, RO3 | raw JD table, `configs/prep.yaml` | `data/interim/djinni_jd_inspect.json` | N |
-| `scripts/prep_djinni_jd.py` | Run JD inspect and stop; refuse Step B until approval | RO1, RO3 | raw Djinni JDs | inspect JSON and anonymised examples | N |
+| `src/qgen/data/djinni_cv.py` | Inspect raw Djinni CVs (Step A) | RO1, RO3 | raw CV table, `configs/prep.yaml` | `data/interim/djinni_cv_inspect.json` | N |
+| `scripts/prep_djinni_cv.py` | Run CV inspect; `--apply` runs approved Djinni Step B | RO1, RO3 | raw Djinni CVs | inspect JSON or Step B tables | N |
+| `src/qgen/data/djinni_jd.py` | Inspect raw Djinni JDs (Step A) and classify JD headings | RO1, RO3 | raw JD table, `configs/prep.yaml` | `data/interim/djinni_jd_inspect.json` | N |
+| `scripts/prep_djinni_jd.py` | Run JD inspect; `--apply` runs approved Djinni Step B | RO1, RO3 | raw Djinni JDs | inspect JSON or Step B tables | N |
 | `src/qgen/data/skillspan.py` | Inspect and convert official SkillSpan BIO sentences to character-offset spans | RO1 | `data/raw/skillspan/json/*.json` | processed JSONL, train lexicon, manifest | N |
 | `scripts/prep_skillspan.py` | Run SkillSpan inspect then conversion with no LLM calls | RO1 | official SkillSpan JSON | processed SkillSpan artefacts | N |
 | `src/qgen/data/jobfit.py` | Inspect JobFit-JevBench and join official pairs, labels, and splits | RO1, RO3 | `data/raw/jobfit_jevbench/` | `jobfit_pairs.parquet`, agreement JSON, manifest | N |
@@ -90,8 +93,8 @@ flowchart LR
 | `src/qgen/evaluation/metrics.py` | Pure relevance, coverage, redundancy, and preference functions | RO2, RO3 | labels, embeddings, similarity matrices, choices | metric scalars and reports | N |
 | `src/qgen/evaluation/stats.py` | Paired t / Wilcoxon, effect sizes, bootstrap CIs, Holm, kappa | RO3, RO4 | paired scores or categorical labels | test results and intervals | N |
 | `src/qgen/evaluation/competency.py` | Five-dimension budget checks and batched GLM classifier | RO2, RO3 | `configs/competencies.yaml`, questions, `LLMClient` | competency labels and classifier scores | N |
-| `scripts/make_validation_questions.py` | Dry-run then, after approval, draft ~100 questions on 15–20 dev pairs | RO2, RO3 | dev pairs, `prompts/draft_generation.md` | human-labelling CSV with no model labels | N |
-| `scripts/classify_questions.py` | Order-randomised, hashed, batched classifier calls | RO2, RO3 | question table, `prompts/classify_competency_v1.md` | classifier labels | N |
+| `scripts/make_validation_questions.py` | Dry-run then, after approval, draft validation questions on dev pairs using sidecar llm texts | RO2, RO3 | joined dev pairs, `prompts/draft_generation.md` | human-labelling CSV with no model labels | N |
+| `scripts/classify_questions.py` | Order-randomised, hashed, batched classifier calls | RO2, RO3 | question table, `prompts/classify_competency_v2.md` | classifier labels | N |
 | `scripts/eval_classifier.py` | Accuracy, macro-F1, kappa, and confusion matrix vs human labels | RO2, RO3 | human labels + classifier labels | `classifier_eval.json`, confusion CSV | N |
 | `src/qgen/humaneval/competency_labeler.html` | Standalone browser page for human competency labelling | RO2, RO3 | embedded questions | downloaded human-label CSV | N |
 | `scripts/export_competency_labeler.py` | Embed blinded questions into the labelling page | RO2, RO3 | pilot outputs or question CSV, frozen pairs | `data/annotations/competency_labeler.html` | N |
@@ -125,9 +128,11 @@ Raw dataset contracts (Phase 0.2; details and measured counts live in `docs/data
 
 Processed Djinni contracts (Phase 0.3):
 
-**ProcessedCV** (`data/processed/djinni_cvs.parquet`): `id, cv_text, primary_keyword, experience_years, english_level, n_chars, source_id`.
+**ProcessedCV** (`data/processed/djinni_cvs.parquet`): `id, cv_text, primary_keyword, experience_years, english_level, n_chars, source_id, cv_id, cv_text_full, cv_text_llm, text_lexical, keyword_consistency_flag, seniority, n_tokens, truncated`. `cv_text_llm` is the scrubbed CV truncated to `truncation.cv_max_tokens`.
 
-**ProcessedJD** (`data/processed/djinni_jds.parquet`): `id, jd_text, primary_keyword, experience_years, n_chars, source_id`. `jd_text` concatenates `Position` and `Long Description`. Company name is redacted in the text and is not stored as a column.
+**ProcessedJD** (`data/processed/djinni_jds.parquet`): `id, jd_text, primary_keyword, experience_years, n_chars, source_id, jd_id, jd_text_llm, text_lexical, responsibilities, requirements, nice_to_have, benefits, company_blurb, other, n_tokens, truncated`. `jd_text_llm` excludes benefits and company boilerplate and is truncated to `truncation.jd_max_tokens`. Company name is redacted in the text and is not stored as a column.
+
+**StepBReport** (`data/processed/step_b_report.json`): approved Step B config, kept and dropped counts, and frozen-document exceptions.
 
 **CleaningReport** (`data/processed/cleaning_report.json`): seed, filter parameters, raw/kept/dropped counts per table.
 
@@ -135,11 +140,11 @@ Processed Djinni contracts (Phase 0.3):
 
 **DjinniCVInspectReport** (`data/interim/djinni_cv_inspect.json`): raw row counts, nulls, length and token quantiles, keyword/experience/English/`CV_lang` distributions, duplicate counts, a seeded language-detect sample, and anonymised short/long examples. Step A writes this report only.
 
-The planned processed CV contract after approved Step B is: `id, cv_id, cv_text_llm, cv_text_full, text_lexical, primary_keyword, keyword_consistency_flag, experience_years, seniority, english_level, n_chars, n_tokens, truncated`. That table is not written until the proposed filters are approved.
+Step B writes the processed CV llm-text columns after `step_b.approved` is true.
 
 **DjinniJDInspectReport** (`data/interim/djinni_jd_inspect.json`): raw schema, nulls, length and token quantiles, keyword/experience/English distributions, duplicate and repost counts, markup counts, heading-pattern frequencies, leftover non-IT/non-English counts, and 15 anonymised examples. Step A writes this report only.
 
-The planned processed JD contract after approved Step B is: section columns (`responsibilities`, `requirements`, `nice_to_have`, `benefits`, `company_blurb`, `other`), `jd_text_llm`, `text_lexical`, `primary_keyword`, `jd_id`, parsed experience/seniority, token counts, and `truncated`. That table is not written until the proposed rules are approved.
+Step B writes the processed JD section and llm-text columns after `step_b.approved` is true.
 
 **AliasCandidateRow** (`data/interim/alias_candidates.csv`): `canonical, variant, count, source, approved`. `approved` stays blank until manual review.
 
@@ -151,7 +156,7 @@ The planned processed JD contract after approved Step B is: section columns (`re
 
 **SkillSpanManifest** (`data/processed/skillspan.manifest.json`): input hashes, config hash, git commit, step counts, output hashes.
 
-**ProcessedJobFitPair** (`data/processed/jobfit_pairs.parquet`): `pair_id, cv_id, job_id, split, cv_text, job_text`, plus original and 0–1 copies of `skills_match`, `experience_level_match`, `responsibilities_overlap`, `soft_skills_match`, and `overall_fit`. Second-rater copies use the `_r2` suffix and are null when `is_double_rated` is false. `is_tfidf_nearest_pair` is null because the release does not store a per-pair sampling flag. `cv_id` is the bootstrap grouping key. Official splits are unchanged. Text receives encoding and whitespace fixes only; PII is scanned and left in place.
+**ProcessedJobFitPair** (`data/processed/jobfit_pairs.parquet`): `pair_id, cv_id, job_id, split, cv_text, job_text`, plus original and 0–1 copies of `skills_match`, `experience_level_match`, `responsibilities_overlap`, `soft_skills_match`, and `overall_fit`. Second-rater copies use the `_r2` suffix and are null when `is_double_rated` is false. `is_tfidf_nearest_pair` is null because the release does not store a per-pair sampling flag. `cv_id` is the bootstrap grouping key and is a SHA-256 prefix of the official relative path. Official split membership is unchanged. Processed text is regex-scrubbed, and CV heading names and job front-matter companies are redacted.
 
 **JobFitAgreement** (`data/processed/jobfit_agreement.json`): Spearman correlation, quadratic weighted kappa, exact agreement, and mean absolute error on the 300 double-rated pairs, per stored dimension. These figures are the ceiling for later methods scored against the primary JobFit labels.
 
@@ -161,7 +166,9 @@ The planned processed JD contract after approved Step B is: section columns (`re
 
 **PreprocessingQA** (`data/interim/preprocessing_qa.json`): funnel, distributions, PII scan, leakage, token preview, reproducibility, and gate checks.
 
-**PairRecord** (`data/splits/pairs.parquet`): `pair_id, cv_id, jd_id, cv_keyword, jd_keyword, primary_keyword, tier, similarity, cv_text, jd_text, group_id, split, gold, double_annotated, human_eval`. `pair_id` is `{cv_id}__{jd_id}`. `tier` is `strong`, `partial`, or `weak`. `split` is `dev` or `test`.
+**PairRecord** (`data/splits/pairs.parquet`): `pair_id, cv_id, jd_id, cv_keyword, jd_keyword, primary_keyword, tier, similarity, cv_text, jd_text, group_id, split, gold, double_annotated, human_eval`. `pair_id` is `{cv_id}__{jd_id}`. `tier` is `strong`, `partial`, or `weak`. `split` is `dev` or `test`. This frozen table is not rewritten by Step B.
+
+**PairLlmTexts** (`data/splits/pair_llm_texts.parquet`): `pair_id, cv_text_llm, jd_text_llm` for the same 300 frozen pairs. `data/splits/pair_llm_texts.manifest.json` stores `n_pairs, pair_ids_sha256, sidecar_sha256, frozen_pairs_sha256`. `load_pairs_with_llm_texts` joins the sidecar onto the frozen pairs.
 
 **SplitManifest** (`data/splits/manifest.json`): `seed, embedding_model, n_pairs, pair_ids_sha256, pairs`. Each pair record stores ids, keywords, tier, split, similarity, and the gold/human-eval flags. `pair_ids_sha256` is SHA-256 over the sorted pair ids, one id per line.
 
@@ -290,7 +297,7 @@ Prices retrieved 2026-12-22 from the official model/pricing pages.
 
 ### `configs/prep.yaml`
 
-Length distributions were inspected on 2026-12-22; truncation caps remain TBD until they are frozen.
+Step B caps were approved and applied on 2026-12-23.
 
 | key | default | controls |
 |---|---|---|
@@ -305,10 +312,17 @@ Length distributions were inspected on 2026-12-22; truncation caps remain TBD un
 | `near_dup.threshold` | `0.90` | Starting near-duplicate threshold; not tuned on results |
 | `near_dup.shingle_size` | `3` | Token shingle width for MinHash |
 | `near_dup.minhash_permutations` | `64` | MinHash signature length |
-| `truncation.cv_max_tokens` | `TBD` | CV truncation cap after length inspection |
-| `truncation.jd_max_tokens` | `TBD` | JD truncation cap after length inspection |
+| `truncation.cv_max_tokens` | `1024` | CV llm-text truncation cap |
+| `truncation.jd_max_tokens` | `1536` | JD llm-text truncation cap |
+| `step_b.approved` | `true` | Allows Djinni Step B to rewrite processed CV and JD tables |
+| `step_b.cv_near_dup_threshold` | `0.85` | CV near-duplicate Jaccard threshold |
+| `step_b.jd_near_dup_threshold` | `0.92` | JD near-duplicate Jaccard threshold |
+| `step_b.jd_boilerplate_sections` | `[benefits, company_blurb]` | JD sections excluded from `jd_text_llm` |
+| `step_b.jd_repost_rule` | `company_and_title` | Collapse JD reposts with the same company and title |
+| `step_b.preserve_frozen_pairs` | `true` | Keep frozen CV and JD ids even if a Step B filter would drop them |
 | `aliases` | skill alias map | Legacy starter map; approved aliases now live in `configs/skill_aliases.yaml` |
 | `pii.spacy_model` | `en_core_web_sm` | spaCy model used for PERSON → `[NAME]` |
+| `pii.use_spacy` | `false` | Whether Step B applies spaCy PERSON redaction |
 
 ### `configs/skill_aliases.yaml`
 
@@ -377,7 +391,7 @@ Length distributions were inspected on 2026-12-22; truncation caps remain TBD un
 | `redundancy.eval_thresholds` | `[0.70, 0.75, 0.80, 0.85, 0.90]` | Thresholds reported by the redundancy metric |
 | `redundancy.independent_threshold` | `0.75` | Extra threshold independent of the later treatment filter |
 | `redundancy.treatment_fixed_threshold` | `TBD` | Treatment filter threshold; calibrated later on dev |
-| `classifier.prompt` | `prompts/classify_competency_v1.md` | Hashed classifier prompt |
+| `classifier.prompt` | `prompts/classify_competency_v2.md` | Hashed classifier prompt. v2 names the JSON fields `items`, `id`, and `competency`. |
 | `classifier.batch_size` | `8` | Questions per classifier call |
 | `classifier.seed` | `42` | Shuffle seed before batching |
 | `classifier.temperature` | `0.0` | Pinned classifier temperature |
@@ -452,6 +466,11 @@ Treatment and generation ablation arms will be defined when the treatment pipeli
 - 2026-12-23: Human competency labels are collected in a standalone HTML page. Alternative: label directly in a spreadsheet. Reason: the user asked for browser labelling with one download of all results. The default page embeds the 60 existing draft questions from `20261223-002314-p0-pilot-live` and omits GLM labels. RO impact: human competency labels can be collected without a new API call; those 60 questions are draft pilot questions, not a new ~100-question validation set.
 - 2026-12-23: Set shared N to 10 and implement `BaselineGenerator`. Alternative: keep the earlier shared N=20. Reason: the Phase 1.1 request explicitly set `n_questions=10`. `reasoning_effort` and `max_tokens` remain TBD until the Phase 1 pilot. Baseline inputs are the processed cleaned columns `cv_text_llm` and `jd_text_llm`. RO impact: both baseline arms share one generation contract; the frozen pair table still stores `cv_text` and `jd_text`, so those `*_llm` columns must be present before a live baseline run.
 - 2026-12-23: Record the user-supplied naive baseline prompt as `prompts/baseline_v1.md` (SHA-256 `9f72b99796de3f0d1933622cb950565c15678de839b059b8883f23dd5dd41c83`) and set shared `generation_common.n_questions` to 20. Alternative: leave N TBD, or change the competency budget so it sums to 20. Reason: the user supplied the naive prompt and set shared N=20. The Phase 0 competency budget in `configs/competencies.yaml` still sums to 10 and was left unchanged. RO impact: both baseline prompts are versioned and share N=20; Phase 1 generation has not started.
+- 2026-12-23: Djinni Step B is approved with CV near-dup 0.85, JD near-dup 0.92, `cv_max_tokens=1024`, `jd_max_tokens=1536`, JD boilerplate sections `benefits` and `company_blurb`, and company-and-title repost collapsing. Frozen documents that a Step B filter would drop are kept and listed as exceptions. Alternative: rebuild the frozen pairs. Reason: the Phase 0 gate plan approved these Step B rules and required frozen pair membership to stay unchanged. RO impact: baseline prompts can read processed llm texts.
+- 2026-12-23: Step B llm texts are stored in `data/splits/pair_llm_texts.parquet` and joined by `pair_id`. Alternative: add `cv_text_llm` and `jd_text_llm` to `data/splits/pairs.parquet`. Reason: rewriting `pairs.parquet` would change the frozen pair artefact. RO impact: both baseline arms can read the same sidecar texts.
+- 2026-12-23: Step B does not apply spaCy PERSON redaction (`pii.use_spacy: false`). Alternative: redact every spaCy PERSON span. Reason: `en_core_web_sm` PERSON tags on frozen pairs were mostly technologies such as Java, Docker, Git, and Kafka. Regex redaction remains. RO impact: unlabelled person names may remain in Djinni text; the 50-row audit is the check.
+- 2026-12-23: Processed JobFit `cv_id`, `job_id`, and `pair_id` are SHA-256 prefixes of the official relative paths. Alternative: keep official paths, which contain person and company names. Reason: processed identifiers should not carry those names. Official raw labels keep the original paths. RO impact: JobFit joins still match official splits.
+- 2026-12-23: Classifier prompt is versioned as `prompts/classify_competency_v2.md`. Alternative: edit `classify_competency_v1.md` in place. Reason: v1 omitted the required JSON fields `items`, `id`, and `competency`, and all 10 first GLM classifications in the live pilot needed a schema retry. RO impact: classifier validation uses v2.
 - 2026-12-23: Record the user-supplied instructed baseline prompt as `prompts/baseline_instructed_v1.md` (SHA-256 `8b233202594fab72ea5de98543b691275d5f59f564b9be048dc65d9977b8aa62`). Alternative: treat the text as the naive baseline, or rewrite it. Reason: the prompt names the five competency types, asks the model to probe matches and shortfalls, and forbids repetition, which is the `baseline_instructed` comparator. The `{cv_text_llm}` and `{jd_text_llm}` placeholders are filled from the frozen `cv_text` and `jd_text` columns because Step B `*_llm` columns do not exist. N remains TBD. The naive prompt is not recorded. RO impact: the primary baseline prompt is versioned; Phase 1 generation has not started.
 - 2026-12-23: Record the user-filled values `judge.max_tokens=2048` and `embeddings.eval_model=BAAI/bge-large-en-v1.5`. Alternative: leave those keys TBD. Reason: `configs/models.yaml` now contains both values. RO impact: judge calls can be estimated; evaluation embeddings no longer have to reuse `embeddings.filter_model`.
 
@@ -484,3 +503,4 @@ Treatment and generation ablation arms will be defined when the treatment pipeli
 - 2026-12-23: Recorded and hashed `prompts/baseline_instructed_v1.md` and added `configs/generation_common.yaml`. N and the naive baseline prompt remain TBD.
 - 2026-12-23: Recorded and hashed `prompts/baseline_v1.md`. Shared `generation_common.n_questions` is 20.
 - 2026-12-23: Added `BaselineGenerator` and `configs/baseline_v1.yaml`. Shared N is 10. Baseline cache keys include `repeat_id`.
+- 2026-12-23: Applied Djinni Step B, added the `pair_id` llm-text sidecar, tightened PII scans, and versioned the classifier prompt as `classify_competency_v2`.

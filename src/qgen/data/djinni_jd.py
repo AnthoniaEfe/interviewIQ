@@ -12,6 +12,7 @@ Filtering and section splitting wait for user approval of the proposed rules.
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 import re
 from collections import Counter
 from pathlib import Path
@@ -233,6 +234,11 @@ def _normalise_heading_line(line: str) -> str:
 
 
 def _classify_heading(line: str) -> str | None:
+    return _classify_heading_cached(line)
+
+
+@lru_cache(maxsize=200_000)
+def _classify_heading_cached(line: str) -> str | None:
     raw = line.strip()
     if not raw or len(raw) > 80:
         return None

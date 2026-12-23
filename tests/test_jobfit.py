@@ -109,20 +109,24 @@ def test_join_integrity_on_fixture(tmp_path: Path) -> None:
     splits = {split: load_jobfit_jsonl(f"splits/{split}.jsonl", tmp_path) for split in SPLITS}
     validate_join_integrity(frame, labels=labels, splits=splits)
     assert report["n_pairs"] == 4
+    from qgen.data.jobfit import anonymised_jobfit_id, pair_id_for
+
     assert set(frame["pair_id"]) == {
-        "cvs/alice.md::jobs/acme/backend.md",
-        "cvs/alice.md::jobs/acme/data.md",
-        "cvs/bob.md::jobs/acme/backend.md",
-        "cvs/bob.md::jobs/acme/data.md",
+        pair_id_for(anonymised_jobfit_id("cvs/alice.md"), anonymised_jobfit_id("jobs/acme/backend.md")),
+        pair_id_for(anonymised_jobfit_id("cvs/alice.md"), anonymised_jobfit_id("jobs/acme/data.md")),
+        pair_id_for(anonymised_jobfit_id("cvs/bob.md"), anonymised_jobfit_id("jobs/acme/backend.md")),
+        pair_id_for(anonymised_jobfit_id("cvs/bob.md"), anonymised_jobfit_id("jobs/acme/data.md")),
     }
+    assert not any("alice" in str(value) or "bob" in str(value) for value in frame["pair_id"])
     assert int(frame["is_double_rated"].sum()) == 1
     doubled = frame.loc[frame["is_double_rated"]].iloc[0]
     assert doubled["overall_fit"] == 0.5
     assert doubled["overall_fit_r2"] == 0.625
     assert doubled["overall_fit_norm"] == doubled["overall_fit"]
     assert frame["is_tfidf_nearest_pair"].isna().all()
-    alice = frame.loc[frame["cv_id"] == "cvs/alice.md"].iloc[0]
-    assert alice["cv_text"].startswith("# Alice Example")
+    alice = frame.loc[frame["cv_id"] == anonymised_jobfit_id("cvs/alice.md")].iloc[0]
+    assert alice["cv_text"].startswith("# [NAME]")
+    assert "Alice Example" not in alice["cv_text"]
     assert "  " not in alice["cv_text"].splitlines()[0]
 
 

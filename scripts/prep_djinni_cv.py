@@ -22,7 +22,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
+from qgen.config import ConfigError
+from qgen.data.djinni import run_djinni_cleaning
 from qgen.data.djinni_cv import run_inspect
+from qgen.data.step_b import step_b_approved
 
 
 def main() -> int:
@@ -40,12 +43,20 @@ def main() -> int:
     )
     args = parser.parse_args()
     if args.apply:
-        print(
-            "Step B is blocked until the proposed it_keywords, min_cv_chars, "
-            "token cap, and near-dup threshold are approved.",
-            file=sys.stderr,
-        )
-        return 2
+        if not step_b_approved(ROOT):
+            print(
+                "Step B is blocked until the proposed it_keywords, min_cv_chars, "
+                "token cap, and near-dup threshold are approved.",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            report = run_djinni_cleaning(ROOT)
+        except (ConfigError, FileNotFoundError) as exc:
+            print(f"Step B cannot run: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(report.get("step_b"), indent=2))
+        return 0
     print("Step A: inspecting raw Djinni CVs (no filtering, no LLM calls).", flush=True)
     report = run_inspect(ROOT)
     summary = {

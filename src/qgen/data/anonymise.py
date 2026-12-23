@@ -18,7 +18,7 @@ from collections.abc import Iterable
 
 EMAIL_RE = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
 URL_RE = re.compile(
-    r"\b(?:https?://|www\.)[^\s<>()]+",
+    r"\b(?:https?://|www\.)(?![.\s]*$)[^\s<>()]*[A-Za-z0-9][^\s<>()]*",
     re.IGNORECASE,
 )
 # Profile paths that identify a person even without a scheme.
@@ -29,13 +29,18 @@ SOCIAL_URL_RE = re.compile(
     re.IGNORECASE,
 )
 HANDLE_RE = re.compile(r"(?<![\w.])@[A-Za-z0-9_]{2,30}\b")
-SKYPE_RE = re.compile(r"\b(?:skype|telegram|whatsapp)\s*[:\-]\s*[A-Za-z0-9._+\-]+", re.IGNORECASE)
+SKYPE_RE = re.compile(
+    r"\b(?:skype|telegram|whatsapp)(?:[ \t]*:[ \t]*@?[A-Za-z0-9._+][A-Za-z0-9._+\-]*|[ \t]+-[ \t]+@?[A-Za-z0-9._+][A-Za-z0-9._+\-]*)",
+    re.IGNORECASE,
+)
 # Require enough digits to avoid years and version numbers such as 2019-2021 or 3.11.2.
 PHONE_RE = re.compile(
     r"(?<!\w)(?:\+\d{1,3}[\s\-.]*)?(?:\(?\d{2,4}\)?[\s\-.]*){2,4}\d{2,4}(?!\w)"
 )
 LABELLED_NAME_RE = re.compile(
-    r"\b(?:full\s+name|candidate\s+name|contact\s+person|my\s+name\s+is|name)\s*[:\-]\s*"
+    r"\b(?:full\s+name|candidate\s+name|contact\s+person|my\s+name\s+is|"
+    r"(?<!organization\s)(?<!organisation\s)(?<!company\s)(?<!project\s)(?<!product\s)(?<!file\s)(?<!user\s)name)"
+    r"\s*[:\-]\s*"
     r"([A-ZÀ-ÖØ-ÞА-ЯІЇЄҐ][\w'’\-]+(?:\s+[A-ZÀ-ÖØ-ÞА-ЯІЇЄҐ][\w'’\-]+){0,3})",
     re.IGNORECASE,
 )
@@ -170,7 +175,15 @@ def _looks_like_phone(value: str) -> bool:
     if digits < 9 or digits > 15:
         return False
     # Pure year ranges such as 2018-2022 have 8 digits and a single hyphen.
-    return re.fullmatch(r"\d{4}\s*[-–]\s*\d{4}", value.strip()) is None
+    stripped = value.strip()
+    if re.fullmatch(r"\d{4}\s*[-–]\s*\d{4}", stripped):
+        return False
+    # Salary bands such as 45000 - 80000 or 12.000-18.000.
+    if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+\s*[-–]\s*\d{1,3}(?:[.,]\d{3})+", stripped):
+        return False
+    if re.fullmatch(r"\d{4,6}\s*[-–]\s*\d{4,6}", stripped):
+        return False
+    return True
 
 
 def _redact_phones(text: str) -> str:
