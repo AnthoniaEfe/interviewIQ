@@ -34,4 +34,10 @@ alwaysApply: false
 - Baseline outputs are immutable after tag `baseline-v1`. Treatment results are compared against that tag only.
 - Run IDs include the phase: `YYYYMMDD-HHMM-p1-baseline`, `...-p2-treatment-full`, `...-p2-abl-nomm`.
 - Every run records cost (`cost_summary.json`) and updates `docs/costs.md`; do a dry-run estimate first.
-- Judge (GLM) prompts are versioned and hashed; the same judge prompt is used for both phases.
+- Judge (GLM-5.3-Flash) prompts are versioned and hashed; the same judge prompt is used for both phases.
+
+## Arms (added)
+- Phase 1 arms: `baseline_naive` (prompt `baseline_v1`) and `baseline_instructed` (prompt `baseline_instructed_v1`). Both use the same cleaned CV/JD text, model, reasoning effort, temperature, N, `max_tokens` and per-question length limit; neither sees the gap matrix, budget, filter or MMR. Both are frozen under tag `baseline-v1`.
+- Phase 2 adds `baseline_instructed + redundancy filter only` to separate the effect of algorithmic filtering from the effect of profile-gap prompting.
+- Blind human study: for each pair show three randomised, anonymised sets (naive, instructed, treatment). Primary preference comparison: treatment vs instructed; secondary: treatment vs naive. Keep the unblinding key separate.
+- The 3-seed repeat (20 pairs) runs for both baseline arms in Phase 1 and for the treatment in Phase 2.

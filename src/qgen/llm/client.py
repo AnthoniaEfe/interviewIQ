@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, Self
@@ -39,6 +39,10 @@ from qgen.llm.tokens import count_chat_tokens, count_text_tokens
 class StructuredOutputError(RuntimeError):
     """Raised when the model cannot produce schema-valid JSON within the retry cap."""
 
+    def __init__(self, message: str, *, response: ProviderResponse | None = None) -> None:
+        super().__init__(message)
+        self.response = response
+
 
 @dataclass
 class ProviderResponse:
@@ -48,6 +52,8 @@ class ProviderResponse:
     input_tokens: int
     cached_tokens: int
     output_tokens: int
+    finish_reason: str | None = None
+    reasoning_tokens: int = 0
 
 
 class Provider(Protocol):
@@ -189,7 +195,8 @@ class OpenAICompatibleProvider:
             request["response_format"] = {"type": "json_object"}
             raw = self._client.chat.completions.create(**request)
 
-        choice = raw.choices[0].message
+        first = raw.choices[0]
+        choice = first.message
         text = choice.content or ""
         usage = raw.usage
         input_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
@@ -198,6 +205,9 @@ class OpenAICompatibleProvider:
         details = getattr(usage, "prompt_tokens_details", None)
         if details is not None:
             cached_tokens = int(getattr(details, "cached_tokens", 0) or 0)
+        completion_details = getattr(usage, "completion_tokens_details", None)
+        reasoning_tokens = int(getattr(completion_details, "reasoning_tokens", 0) or 0) if completion_details is not None else 0
+        finish_reason = getattr(first, "finish_reason", None)
         if input_tokens == 0:
             input_tokens = count_chat_tokens(model, messages)
         if output_tokens == 0:
@@ -207,6 +217,8 @@ class OpenAICompatibleProvider:
             input_tokens=input_tokens,
             cached_tokens=cached_tokens,
             output_tokens=output_tokens,
+            finish_reason=None if finish_reason is None else str(finish_reason),
+            reasoning_tokens=reasoning_tokens,
         )
 
 
@@ -226,6 +238,9 @@ class CompletionResult:
     cost_usd: float
     cache_hit: bool
     dry_run: bool = False
+    finish_reason: str | None = None
+    reasoning_tokens: int = 0
+    repeat_id: int | None = None
 
 
 @dataclass
@@ -327,6 +342,7 @@ class LLMClient:
         self._injected_providers = dict(providers) if providers is not None else None
         self._live_providers: dict[str, Provider] = {}
         self.cache = cache if cache is not None else LLMCache(self.config.cache_dir)
+        self._active_repeat_id: int | None = None
         # Budget caps are required even in dry-run, because the estimate is printed
         # against those caps. Tests pass filled fixture configs.
         budget = self.config.budget()
@@ -349,7 +365,41 @@ class LLMClient:
         come from config.
         """
         pair_id = overrides.pop("pair_id", None)
+        repeat_id = overrides.pop("repeat_id", None)
+        max_attempts = overrides.pop("max_attempts", None)
+        arm = overrides.pop("arm", None)
+        accept = overrides.pop("accept", None)
         settings = self.config.role_settings(role, overrides)
+        previous_arm = self.run.arm
+        if arm is not None:
+            self.run.arm = str(arm)
+        self._active_repeat_id = None if repeat_id is None else int(repeat_id)
+        try:
+            return self._complete_resolved(
+                settings,
+                messages,
+                response_schema,
+                pair_id=pair_id,
+                repeat_id=self._active_repeat_id,
+                max_attempts=max_attempts,
+                accept=accept,
+            )
+        finally:
+            self.run.arm = previous_arm
+            self._active_repeat_id = None
+
+    def _complete_resolved(
+        self,
+        settings: RoleSettings,
+        messages: list[dict[str, Any]],
+        response_schema: Mapping[str, Any] | None,
+        *,
+        pair_id: str | None,
+        repeat_id: int | None,
+        max_attempts: int | None,
+        accept: Callable[[Any], None] | None = None,
+    ) -> CompletionResult:
+        role = settings.role
         provider_cfg = self.config.provider_settings(settings.provider)
         hashed = prompt_hash(messages, response_schema)
         input_tokens = count_chat_tokens(settings.model, messages)
@@ -372,6 +422,7 @@ class LLMClient:
                 cost_usd=estimated,
                 cache_hit=False,
                 dry_run=True,
+                repeat_id=repeat_id,
             )
 
         params = {
@@ -384,8 +435,17 @@ class LLMClient:
             "thinking": provider_cfg.thinking,
             "response_schema": dict(response_schema) if response_schema is not None else None,
         }
+        if repeat_id is not None:
+            # Repeats of the same prompt must not reuse another repeat's cached reply.
+            params["repeat_id"] = int(repeat_id)
         key = cache_key(settings.model, params, hashed)
         cached = self.cache.get(key)
+        if cached is not None and accept is not None:
+            try:
+                accept(cached.get("parsed"))
+            except (ConfigError, ValueError):
+                self.cache.delete(key)
+                cached = None
         if cached is not None:
             return self._result_from_cache(
                 cached,
@@ -397,6 +457,8 @@ class LLMClient:
         retry_cap = self.config.budget().retry_cap
         last_error: Exception | None = None
         attempts = retry_cap + 1 if response_schema is not None else 1
+        if max_attempts is not None:
+            attempts = max(1, int(max_attempts))
         working_messages = list(messages)
 
         for attempt in range(1, attempts + 1):
@@ -452,6 +514,15 @@ class LLMClient:
                 except (json.JSONDecodeError, SchemaValidationError, ValueError) as exc:
                     schema_error = f"{type(exc).__name__}: {exc}"
                     last_error = exc
+            if schema_error is None and str(getattr(response, "finish_reason", "") or "") == "length":
+                schema_error = "finish_reason=length"
+                last_error = ValueError(schema_error)
+            if schema_error is None and accept is not None:
+                try:
+                    accept(parsed)
+                except (ConfigError, ValueError) as exc:
+                    schema_error = f"{type(exc).__name__}: {exc}"
+                    last_error = exc
 
             self._log_call(
                 settings=settings,
@@ -465,6 +536,8 @@ class LLMClient:
                 cache_hit=False,
                 error=schema_error,
                 attempt=attempt,
+                reasoning_tokens=int(getattr(response, "reasoning_tokens", 0) or 0),
+                finish_reason=getattr(response, "finish_reason", None),
             )
             self.budget.record_spend(cost)
 
@@ -477,6 +550,8 @@ class LLMClient:
                     "output_tokens": response.output_tokens,
                     "provider": settings.provider,
                     "model": settings.model,
+                    "finish_reason": getattr(response, "finish_reason", None),
+                    "reasoning_tokens": int(getattr(response, "reasoning_tokens", 0) or 0),
                 }
                 self.cache.set(key, record)
                 return CompletionResult(
@@ -491,6 +566,9 @@ class LLMClient:
                     output_tokens=response.output_tokens,
                     cost_usd=cost,
                     cache_hit=False,
+                    finish_reason=getattr(response, "finish_reason", None),
+                    reasoning_tokens=int(getattr(response, "reasoning_tokens", 0) or 0),
+                    repeat_id=repeat_id,
                 )
 
             # Ask again with the validator error; do not cache invalid JSON.
@@ -505,7 +583,8 @@ class LLMClient:
             ]
 
         raise StructuredOutputError(
-            f"Structured output failed after {attempts} attempt(s) for role {role!r}: {last_error}"
+            f"Structured output failed after {attempts} attempt(s) for role {role!r}: {last_error}",
+            response=response,
         )
 
     def estimate_calls(self, calls: list[DryRunCall]) -> dict[str, Any]:
@@ -582,6 +661,8 @@ class LLMClient:
             cache_hit=True,
             error=None,
             attempt=None,
+            reasoning_tokens=int(cached.get("reasoning_tokens") or 0),
+            finish_reason=cached.get("finish_reason"),
         )
         return CompletionResult(
             text=str(cached.get("text") or ""),
@@ -595,6 +676,9 @@ class LLMClient:
             output_tokens=int(cached.get("output_tokens") or 0),
             cost_usd=0.0,
             cache_hit=True,
+            finish_reason=cached.get("finish_reason"),
+            reasoning_tokens=int(cached.get("reasoning_tokens") or 0),
+            repeat_id=self._active_repeat_id,
         )
 
     def _provider_for(self, provider_name: str) -> Provider:
@@ -635,6 +719,8 @@ class LLMClient:
         cache_hit: bool,
         error: str | None,
         attempt: int | None,
+        reasoning_tokens: int = 0,
+        finish_reason: str | None = None,
     ) -> None:
         self.run.logger.append(
             CallLogRecord(
@@ -655,5 +741,8 @@ class LLMClient:
                 pair_id=pair_id,
                 error=error,
                 attempt=attempt,
+                repeat_id=self._active_repeat_id,
+                reasoning_tokens=reasoning_tokens,
+                finish_reason=finish_reason,
             )
         )

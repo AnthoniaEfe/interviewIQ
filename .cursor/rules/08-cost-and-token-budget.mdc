@@ -5,14 +5,14 @@ alwaysApply: true
 
 # API Cost Tracking and Token Budget
 
-Providers: **OpenAI `gpt-6-luna` = generation (and extraction/gap LLM steps)**; **Z.AI `glm-5.3-flash` = LLM-based judging and competency classification**. Exact model names live in `configs/models.yaml` (pin versions; never rely on "latest"). GLM judge/classifier sampling is pinned to `temperature: 0.0`, `top_p: 0.95`, and `reasoning_effort: low`.
+Providers: **OpenAI `gpt-6-luna` = generation, extraction and gap LLM steps**; **Z.ai `glm-5.3-flash` = LLM judging and competency classification**. No other providers are used anywhere in this project. Exact model ids, reasoning settings and base URLs live in `configs/models.yaml` (pin versions; confirm ids, endpoints and parameter names in the official docs).
 
 ## 1. Pricing (never from memory)
 - `configs/pricing.yaml`: per model `input_per_1m`, `cached_input_per_1m`, `output_per_1m`, `currency`, `source_url`, `retrieved_on`.
 - Fill it only from the provider's official pricing page (web search/fetch) or from the user. If unavailable, write `TBD` and ask the user. Re-check before each phase; record changes in the decision log.
 
 ## 2. Logging (automatic, in the single LLM wrapper)
-Every call appends to `experiments/<run_id>/llm_calls.jsonl`: `timestamp, phase, stage, role (generation|extraction|gap|judge|classifier), arm, provider, model, prompt_hash, input_tokens, cached_tokens, output_tokens, cost_usd, latency_s, cache_hit, pair_id`. Cached hits cost $0 but are still logged (`cache_hit=true`). Embeddings run locally (sentence-transformers) and cost $0; log compute time only.
+Every call appends to `experiments/<run_id>/llm_calls.jsonl`: `timestamp, phase, stage, role (generation|extraction|gap|judge|classifier), arm, repeat_id, provider, model, prompt_hash, input_tokens, cached_tokens, output_tokens, reasoning_tokens, cost_usd, latency_s, cache_hit, pair_id`. Cached hits cost $0 but are still logged (`cache_hit=true`). Embeddings run locally (sentence-transformers) and cost $0; log compute time only.
 Each run writes `cost_summary.json` (totals by role, arm, stage).
 
 ## 3. Ledger and budgets
@@ -24,12 +24,18 @@ Each run writes `cost_summary.json` (totals by role, arm, stage).
 ## 4. Keep tokens minimal (without biasing the comparison)
 - Develop on **tiny subsets** (5-10 pairs) → pilot (~10% of test) → full run. Never run the full set to debug.
 - **Cache** every call by (model, params, prompt hash); extract each CV/JD **once**, reuse across arms/ablations.
-- Use compact prompts: send extracted fields, not full documents, in treatment prompts; truncate boilerplate; no repeated instructions; JSON/structured output with a strict schema; set `max_tokens`; low temperature for extraction. GLM judge/classifier keep the pinned temperature 0.0 and top_p 0.95.
+- Use compact prompts: send extracted fields, not full documents, in treatment prompts; truncate boilerplate; no repeated instructions; JSON/structured output with a strict schema; set `max_tokens`; low temperature for extraction/judging.
 - Use cheap methods first: BM25/TF-IDF and local embeddings handle most gap decisions; call the LLM only for uncertain items (that is the hybrid design).
 - Batch multiple items per call where quality is unaffected (e.g. judge several questions per call), and use provider batch/cached-prompt features when available.
 - Regenerate only the under-filled competency, not the whole set. Cap retries (default 2).
-- Judge only what's needed: GLM scores the test set and the human-eval subset, not dev iterations.
+- Judge only what's needed: GLM-5.3-Flash scores the test set and the human-eval subset, not dev iterations.
 - **Fairness guard:** do not starve the baseline. Baseline and treatment use the same model, temperature, `max_tokens` per question, and N final questions. Over-generation (candidate pool) in the treatment is allowed but its extra cost must be reported, not hidden.
 
 ## 5. Report cost as a result
 `report.md` includes a cost section per phase: total USD and tokens, **cost per question set** for baseline vs treatment, and overhead of each treatment component. Table T8 / Figure F11 scripts (see figures rule) must read `cost_summary.json`.
+
+## 6. Reasoning-model settings (gpt-6-luna and glm-5.3-flash are reasoning models)
+- Reasoning tokens count toward the output cap and are billed as output (confirm in provider docs). Log `reasoning_tokens` separately; `finish_reason == "length"` is an error (log, at most 1 retry, count it).
+- **Judge/classifier:** reasoning off or lowest available; no rationales in output; temperature 0 where supported.
+- **Generation:** one `reasoning_effort` and one `max_tokens`, chosen in the Phase 1 pilot and stored in `configs/generation_common.yaml`; identical for every arm and phase.
+- `max_tokens` = about 1.5 x observed p95 output (reasoning included). Parameter names differ by API (e.g. `max_completion_tokens` vs `max_output_tokens`) and some reasoning models reject a custom `temperature`: verify in official docs, never assume.

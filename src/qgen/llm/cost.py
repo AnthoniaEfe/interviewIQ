@@ -106,6 +106,9 @@ class CallLogRecord:
     pair_id: str | None
     error: str | None = None
     attempt: int | None = None
+    repeat_id: int | None = None
+    reasoning_tokens: int = 0
+    finish_reason: str | None = None
 
     def to_json(self) -> dict[str, Any]:
         payload = asdict(self)

@@ -1,30 +1,33 @@
 ---
-description: Project phases - baseline (Phase 1) then treatment (Phase 2) - and gating rules.
+description: Project phases - baselines (Phase 1) then treatment (Phase 2) - and gating rules.
 alwaysApply: true
 ---
 
 # Phase Plan (follow in order; every task states its phase and RO)
 
-Models: generation/extraction/gap = OpenAI `gpt-6-luna`; judging/classification = Z.AI `glm-5.3-flash`. Pin in `configs/models.yaml`.
-Two kinds of "baseline" - keep them distinct:
-- **Pipeline baseline** (Phase 1): unstructured generation from raw CV + JD.
-- **Component baselines** (Phase 2): lexical-only, embedding-only, LLM-only gap computation; plain/no MMR; fixed threshold.
+Models: generation and extraction = OpenAI `gpt-6-luna`; judging and competency classification = Z.ai `glm-5.3-flash`. No other providers. Pin in `configs/models.yaml`.
+
+Pipeline arms (keep distinct):
+- **`baseline_naive`** (Phase 1): raw CV + JD -> N questions (prompt `baseline_v1`). Secondary comparator.
+- **`baseline_instructed`** (Phase 1): same inputs, plus an explicit instruction to cover the five competency types, probe both strengths and gaps relative to the job, and avoid repetition (prompt `baseline_instructed_v1`). No gap matrix, budget enforcement, filter or MMR. **Primary comparator**: the thesis claim holds only if the treatment beats this arm.
+- **`treatment`** (Phase 2) and its ablations.
+- Component baselines (Phase 2): lexical-only, embedding-only, LLM-only gap computation; plain/no MMR; fixed threshold.
 
 ## Phase 0 - Foundations (RO1, RO3)
-0.1 Repo skeleton, configs, single LLM wrapper, cost logger, `pricing.yaml`, `budget.yaml`.
+0.1 Repo skeleton, configs, single LLM wrapper (OpenAI + Z.ai), cost logger, `pricing.yaml`, `budget.yaml`.
 0.2 Data cards for Djinni (CVs+JDs), SkillSpan, JobFit-JevBench. Filter, anonymise, build 300 stratified CV-JD pairs (strong/partial/weak). **Freeze dev / test / human-annotation splits.**
-0.3 Skill-extraction validation on SkillSpan (span/token F1; lexical vs NER vs LLM vs hybrid). Choose the extractor on dev.
+0.3 Skill-extraction validation on SkillSpan (span/token F1; lexical vs NER vs LLM vs hybrid). Choose the extractor on dev (`chosen_extractor` stays TBD until recorded).
 0.4 Gap gold-set guideline + annotation (~100 pairs, 30 double-annotated, kappa).
-0.5 Competency classifier (GLM) + validation on ~100 human-labelled questions; define metric code (coverage, redundancy, relevance).
-Gate: splits frozen, metrics code tested, cost logger verified on a pilot of ≤10 pairs.
+0.5 Competency classifier (GLM-5.3-Flash) + validation on ~100 human-labelled questions; define metric code (coverage, redundancy, relevance).
+Gate: splits frozen, metrics code tested, cost logger verified on a pilot of 10 pairs or fewer.
 
-## Phase 1 - Baseline (no treatment) (RO3)
-1.1 Freeze the baseline prompt (versioned, hashed): raw CV + JD → N questions. Fixed model, temperature, N, `max_tokens`.
-1.2 Pilot (≤10 pairs) → cost estimate → approval.
-1.3 Generate for all test pairs + human subset (plus small repeat subset, e.g. 3 seeds on 20 pairs, to quantify LLM nondeterminism).
-1.4 Compute automatic metrics + GLM judge scores.
-1.5 Write the Baseline results section in `report.md`, update `progress.md` and `docs/costs.md`, tag git `baseline-v1`.
-**Gate:** baseline is frozen. Any change to the baseline prompt/model/params creates `baseline-v2` and requires a full re-run and re-report; never tune the baseline after seeing treatment results.
+## Phase 1 - Baselines (no treatment) (RO3)
+1.1 Freeze both prompts (versioned, hashed) and one shared `configs/generation_common.yaml` (model, reasoning effort, temperature, N, `max_tokens`, length limit).
+1.2 Pilot on dev pairs only (10 or fewer) -> calibration and cost estimate -> approval.
+1.3 Generate both arms for all test pairs + human subset. 3-seed repeat on 20 pairs for BOTH arms.
+1.4 Automatic metrics + GLM-5.3-Flash judge scores for both arms.
+1.5 Write the Baseline results section in `report.md`; update `progress.md` and `docs/costs.md`; tag git `baseline-v1`.
+**Gate:** both baselines frozen. Any change to a baseline prompt/model/params creates `baseline-v2` and requires a full re-run and re-report of BOTH arms; never tune a baseline after seeing treatment results.
 
 ## Phase 2 - Treatment (RO1, RO2, RO4)
 2.1 Gap computation: implement lexical-only, embedding-only, LLM-only, hybrid; evaluate on the gold gap set (per-class and macro F1) and on JobFit (aggregate fit score vs LLM-judge labels, bootstrap over CVs). Select the gap method on dev.
@@ -32,16 +35,16 @@ Gate: splits frozen, metrics code tested, cost logger verified on a pilot of ≤
 2.3 Competency-budget layer (5 dimensions).
 2.4 Redundancy layer: fixed vs adaptive thresholds, tuned on dev only.
 2.5 Competency-weighted MMR vs plain MMR vs none.
-2.6 Run the full treatment and ablation arms on the **same test pairs and settings as Phase 1**. Include arm "baseline + redundancy filter only" to separate the effect of filtering from the effect of profile-gap prompting.
-2.7 Automatic metrics + GLM judge scores; write the Treatment results section; tag `treatment-v1`; update progress and costs.
+2.6 Run the full treatment and ablation arms on the **same test pairs and settings as Phase 1**. Include arm "`baseline_instructed` + redundancy filter only" to separate the effect of filtering from the effect of profile-gap prompting. Repeat 20 pairs x 3 seeds for the treatment.
+2.7 Automatic metrics + judge scores; write the Treatment results section; tag `treatment-v1`; update progress and costs.
 
 ## Phase 3 - Comparison and human evaluation (RO3, RO4)
-3.1 Blind human study on the frozen Phase 1 vs Phase 2 outputs (human-annotation split).
-3.2 Paired statistics, effect sizes, bootstrap CIs, Holm correction; ablation analysis; cost-effectiveness.
-3.3 Validate GLM judge against human ratings (agreement/correlation); humans are primary, GLM secondary.
-3.4 Final comparison, discussion, threats to validity in `report.md`. Figures/tables only on request.
+3.1 Blind human study on the frozen outputs: three anonymised, randomised sets per pair (naive, instructed, treatment). Primary preference comparison: treatment vs instructed; secondary: treatment vs naive.
+3.2 Paired statistics, effect sizes, bootstrap CIs; Holm correction within the primary family (treatment vs instructed) and within the secondary family; ablation analysis; cost-effectiveness.
+3.3 Validate the GLM-5.3-Flash judge against human ratings (agreement/correlation); humans are primary, the judge secondary.
+3.4 Final comparison, discussion, threats to validity in `report.md`, including how much of any gain is explained by prompting alone (instructed vs naive).
 
 ## Rules
 - Do not start a phase before its gate passes; record gate status in `progress.md`.
 - Phase 2 may not modify Phase 1 outputs, data splits, or metric definitions.
-- Judge model is never the generation model; log the judge prompt version.
+- The judge model is never the generation model; log the judge prompt version.

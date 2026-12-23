@@ -55,5 +55,8 @@ class LLMCache:
     def set(self, key: str, value: Mapping[str, Any]) -> None:
         self._cache.set(key, dict(value))
 
+    def delete(self, key: str) -> None:
+        self._cache.delete(key)
+
     def close(self) -> None:
         self._cache.close()

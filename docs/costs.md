@@ -17,6 +17,7 @@ Paid calls began on 2026-12-23. Dry-run rows are estimates and do not change cum
 | 2026-12-23 | 20261223-002314-p0-pilot-live | p0 | pilot | draft-baseline | 30 | 29128 | 7101 | 0.0074161 | 0.0075493 | 5 | 4.9924507 |
 | 2026-12-23 | 20261223-002852-p0-pilot-cache | p0 | pilot | draft-baseline | 20 | 20456 | 4075 | 0.00 | 0.0075493 | 5 | 4.9924507 |
 | 2026-12-23 | 20261223-003449-p0-pilot-dry | p0 | pilot | draft-baseline | 20 (estimate) | 14791 (estimate) | 61440 upper bound | 0.03258585 estimate / 0 actual | 0.0075493 | 5 | 4.9924507 |
+| 2026-12-23 | 20261223-191928-p0-pilot-dry | p0 | pilot | draft-baseline | 20 (estimate) | 14791 (estimate) | 61440 upper bound | 0.03258585 estimate / 0 actual | 0.0075493 | 5 | 4.9924507 |
 
 Notes:
 - `20261223-001351-p0-pilot-live` logged one failed Luna call (`max_tokens` rejected) at $0.00. Cache re-run did not start.
@@ -24,5 +25,6 @@ Notes:
 - `20261223-002314-p0-pilot-live` completed 10 pairs. It logged 30 calls because every GLM classification needed one schema retry. One generation call was a cache hit from the earlier partial run. Logged cost $0.0074161. Generation $0.0014861; classifier $0.00593.
 - `20261223-002852-p0-pilot-cache` re-ran the same 10 pairs. All 20 calls were cache hits, outputs were identical, and cost was $0.00.
 - `20261223-003449-p0-pilot-dry` is the refreshed upper bound after `classifier.max_tokens` was raised to 2048. No live call was made for that dry-run.
+- `20261223-191928-p0-pilot-dry` repeated that dry-run during the Phase 1.0 readiness check. No live call was made.
 - Cumulative project cost is $0.0075493. Phase 0 remaining budget is $4.9924507 of $5.
 - Cost per completed pilot question set, counting the earlier cached generation, is $0.0075493 / 10 = $0.00075493. This is a Phase 0 draft-pilot figure, not the Phase 1 baseline cost.

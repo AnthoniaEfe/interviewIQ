@@ -93,6 +93,10 @@ After the completed pilot, `classifier.max_tokens` was raised to 2048. Dry-run `
 
 Limitations noticed in this run: the classifier prompt does not name the required JSON fields, so the first GLM reply failed schema validation on every pair; supporting embeddings reused the pairing model; and the draft 6-question sets are not the Phase 1 baseline.
 
+On 2026-12-23 a Phase 1.0 readiness check re-verified the frozen splits and the processed CV/JD freeze hashes. Dry-run `20261223-191928-p0-pilot-dry` again estimated 20 calls and an upper-bound cost of $0.03258585. The decision log now states that Phase 1 does not depend on extractor choice or gap annotation. Classifier accuracy, macro-F1, and kappa against human labels remain TBD. `judge.max_tokens` and `embeddings.eval_model` remain TBD. Phase 1 work was not started.
+
+Later on 2026-12-23, `judge.max_tokens` was observed as 2048 and `embeddings.eval_model` as `BAAI/bge-large-en-v1.5`. A standalone browser page, `data/annotations/competency_labeler.html`, was added so a human annotator can label interview questions and download all results as CSV. The default page contains the 60 draft questions from `20261223-002314-p0-pilot-live` with model labels omitted. No human competency labels have been collected.
+
 
 ## 5. Implementation
 
@@ -127,6 +131,15 @@ As of 2026-12-22, OpenAI roles use `gpt-6-luna` with `reasoning_effort: none` on
 ### 5.7 Phase 0 pilot (Phase 0.8)
 
 `scripts/pilot_p0.py` verifies the preprocessing freeze and split hash, samples at most 10 dev pairs, writes a dry-run estimate, and refuses a live run until `max_tokens`, budget caps, `.env`, and user approval are in place. A live run writes config snapshots, git hash, seeds, `llm_calls.jsonl`, `cost_summary.json`, and pilot metrics under `experiments/<run_id>/`, then optionally re-runs to check the cache. Completed artifacts are in `20261223-002314-p0-pilot-live` and `20261223-002852-p0-pilot-cache`. After that run, the dry-run classifier cap in the script was aligned to `classifier.max_tokens=2048`.
+
+
+### 5.8 Instructed baseline prompt (Phase 1.1)
+
+The primary comparator, `baseline_instructed`, is recorded in `prompts/baseline_instructed_v1.md`. The prompt asks the model to write N interview questions from the job description and the candidate CV, cover a balanced mix of technical, behavioural, situational, cultural/motivational, and role-specific topics, probe areas where the candidate's experience matches the job and areas where it falls short, and avoid repeating or paraphrasing earlier questions. Each question is limited to 40 words. The requested output is JSON of the form `{"questions": ["...", "..."]}`. The SHA-256 of the prompt file is `8b233202594fab72ea5de98543b691275d5f59f564b9be048dc65d9977b8aa62`.
+
+The placeholders `{jd_text_llm}` and `{cv_text_llm}` are filled from the frozen cleaned columns `jd_text` and `cv_text`, because the planned Step B `*_llm` columns do not exist. The secondary `baseline_naive` prompt is recorded in `prompts/baseline_v1.md` (SHA-256 `9f72b99796de3f0d1933622cb950565c15678de839b059b8883f23dd5dd41c83`). It uses the same job description and CV, the same 40-word limit, and the same JSON form, but it does not instruct the model to cover the five competency types, probe matches and shortfalls, or avoid repetition. Both arms share N=10. No baseline questions have been generated. The Phase 0 competency budget still sums to 10.
+
+`BaselineGenerator.generate` builds either baseline arm from the processed cleaned columns `cv_text_llm` and `jd_text_llm`. It validates the JSON response, retries at most twice, and logs a final failure. The cache key includes `repeat_id`. `generation_common.reasoning_effort` and `generation_common.max_tokens` remain TBD until the Phase 1 pilot.
 
 
 ## 6. Results

@@ -1,0 +1,25 @@
+# Shared generation settings for both baseline arms and later treatment arms.
+# reasoning_effort and max_tokens stay TBD until the Phase 1 pilot.
+# n_questions was set to 10 on 2026-12-23.
+model: gpt-6-luna
+reasoning_effort: TBD
+temperature: 0.7
+max_tokens: TBD
+n_questions: 10
+max_words_per_question: 40
+seed_policy:
+  base_seed: 42
+  # The provider seed for a repeat is base_seed + repeat_id.
+  rule: base_seed_plus_repeat_id
+max_retries: 2
+arms:
+  baseline_naive:
+    prompt: prompts/baseline_v1.md
+    prompt_sha256: 9f72b99796de3f0d1933622cb950565c15678de839b059b8883f23dd5dd41c83
+    role: secondary
+  baseline_instructed:
+    prompt: prompts/baseline_instructed_v1.md
+    prompt_sha256: 8b233202594fab72ea5de98543b691275d5f59f564b9be048dc65d9977b8aa62
+    role: primary
+cv_field: cv_text_llm
+jd_field: jd_text_llm

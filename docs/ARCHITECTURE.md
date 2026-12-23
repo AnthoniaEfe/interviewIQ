@@ -40,7 +40,7 @@ flowchart LR
 |---|---|---|---|---|---|
 | `src/qgen/config.py` | Load YAML configs; reject TBD values | RO3 | `configs/*.yaml`, `.env` | `AppConfig`, resolved role/provider/price/budget | N |
 | `src/qgen/llm/client.py` | Single LLM entry point, provider adapters, structured-output retries, `RunContext`. OpenAI requests send `max_completion_tokens`; GLM requests send `max_tokens`. | RO3 | role, messages, optional JSON schema | `CompletionResult`; run artifacts | N |
-| `src/qgen/llm/cache.py` | Disk cache keyed by `(model, params, prompt_hash)` | RO3 | cache key, response record | cached response or miss | N |
+| `src/qgen/llm/cache.py` | Disk cache keyed by `(model, params, prompt_hash)`; baseline calls also put `repeat_id` in `params` | RO3 | cache key, response record | cached response or miss | N |
 | `src/qgen/llm/cost.py` | Price a call from `pricing.yaml`; append JSONL; write `cost_summary.json` | RO3 | token counts, prices, call metadata | `llm_calls.jsonl`, `cost_summary.json` | N |
 | `src/qgen/llm/budget.py` | Abort before a call would exceed per-run or phase USD caps | RO3 | estimate, spend so far, `budget.yaml` | allow / `BudgetExceededError` | N |
 | `src/qgen/llm/tokens.py` | Local token counts for dry-run and pre-call estimates | RO3 | model name, messages or text | integer token count | N |
@@ -93,6 +93,10 @@ flowchart LR
 | `scripts/make_validation_questions.py` | Dry-run then, after approval, draft ~100 questions on 15–20 dev pairs | RO2, RO3 | dev pairs, `prompts/draft_generation.md` | human-labelling CSV with no model labels | N |
 | `scripts/classify_questions.py` | Order-randomised, hashed, batched classifier calls | RO2, RO3 | question table, `prompts/classify_competency_v1.md` | classifier labels | N |
 | `scripts/eval_classifier.py` | Accuracy, macro-F1, kappa, and confusion matrix vs human labels | RO2, RO3 | human labels + classifier labels | `classifier_eval.json`, confusion CSV | N |
+| `src/qgen/humaneval/competency_labeler.html` | Standalone browser page for human competency labelling | RO2, RO3 | embedded questions | downloaded human-label CSV | N |
+| `scripts/export_competency_labeler.py` | Embed blinded questions into the labelling page | RO2, RO3 | pilot outputs or question CSV, frozen pairs | `data/annotations/competency_labeler.html` | N |
+| `src/qgen/prompts/baseline.py` | Load and render the recorded baseline prompts; check question count and word limit | RO3 | prompt file, cleaned CV/JD, N | chat messages | N |
+| `src/qgen/pipeline/baseline.py` | `BaselineGenerator.generate(pair, arm, repeat_id)` for both baseline arms | RO3 | cleaned pair texts, baseline configs, `LLMClient` | `QuestionSet` | N |
 | `scripts/pilot_p0.py` | Phase 0 cost-logger pilot on ≤10 dev pairs; dry-run by default | RO3 | frozen dev pairs, draft and classifier prompts | `experiments/<run_id>/` snapshot, logs, metrics | N |
 
 ## Data contracts
@@ -175,7 +179,7 @@ The planned processed JD contract after approved Step B is: section columns (`re
 
 **GapAgreement** (`data/annotations/gap_agreement.json`): `annotator_a, annotator_b, n_double, percent_agreement, cohens_kappa, confusion_matrix, n_disagreements`. Disagreements are listed in `gap_adjudication.csv`.
 
-**CompetencyValidationQuestion** (`data/annotations/competency_validation_questions.csv`): `question_id, pair_id, question_text, jd_text, human_competency`. Model labels are not written to this file.
+**CompetencyValidationQuestion** (`data/annotations/competency_validation_questions.csv`): `question_id, pair_id, question_text, jd_text, human_competency`. Model labels are not written to this file. The browser labelling page downloads the same fields plus `annotator_id`.
 
 **ClassifierScore** (`data/annotations/classifier_eval.json`): `n, accuracy, macro_f1, cohens_kappa, confusion_matrix`.
 
@@ -186,12 +190,12 @@ These definitions live only in `src/qgen/evaluation/metrics.py`.
 - **Relevance (human, primary).** Mean of per-question Likert scores on a 1–5 scale for how well the question fits the candidate and job.
 - **Relevance (automatic, supporting).** Mean cosine similarity between each question embedding and a profile or requirement embedding. *Cosine similarity* is the cosine of the angle between two vectors; 1 means the same direction.
 - **Competency coverage.** Three scores over the five dimensions `technical`, `behavioural`, `situational`, `cultural_motivational`, `role_specific`: (a) the fraction of dimensions with at least one question; (b) L1 deviation from the target budget, `sum_i |count_i - target_i|`; (c) normalised Shannon entropy of the competency mix, `H / log(5)`. *Shannon entropy* is high when questions are spread across dimensions.
-- **Redundancy rate.** Share of unordered question pairs in a set whose cosine similarity is at least a stated threshold. Reported at several thresholds in `configs/competencies.yaml`, including `independent_threshold`, plus mean pairwise similarity. Evaluation embeddings must later use `embeddings.eval_model`, which is still TBD and must differ from the treatment filter model.
+- **Redundancy rate.** Share of unordered question pairs in a set whose cosine similarity is at least a stated threshold. Reported at several thresholds in `configs/competencies.yaml`, including `independent_threshold`, plus mean pairwise similarity. Evaluation embeddings must use `embeddings.eval_model` (`BAAI/bge-large-en-v1.5`), which differs from the treatment filter model.
 - **Overall preference.** Blind pairwise choice among baseline, treatment, and tie. Win rate is reported excluding ties and including ties, where a tie counts as 0.5.
 
 Statistics in `src/qgen/evaluation/stats.py`: paired t-test or Wilcoxon signed-rank; Cohen's d or rank-biserial r; seeded bootstrap 95% CIs with at least 10,000 draws; Holm-Bonferroni across the primary metrics.
 
-Later contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudget`, `GeneratedQuestion`, `QuestionSet`, `EvaluationRecord`) remain TBD.
+Later contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudget`, `GeneratedQuestion`, `EvaluationRecord`) remain TBD. `QuestionSet` is defined under Variants.
 
 ## Config reference
 
@@ -214,7 +218,7 @@ Later contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudge
 | `judge.model` | `glm-5.3-flash` | Pinned judge model (must differ from the generator) |
 | `judge.temperature` | `0.0` | Judge sampling temperature |
 | `judge.top_p` | `0.95` | GLM recommended nucleus-sampling cutoff |
-| `judge.max_tokens` | `TBD` | Max output tokens for judging, including billed thinking tokens |
+| `judge.max_tokens` | `2048` | Max output tokens for judging, including billed thinking tokens |
 | `judge.reasoning_effort` | `low` | Cost-control pin; vendor default is `max` |
 | `classifier.provider` | `glm` | Provider for competency classification |
 | `classifier.model` | `glm-5.3-flash` | Pinned classifier model |
@@ -230,7 +234,7 @@ Later contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudge
 | `providers.glm.structured_output` | `json_object` | Z.AI JSON mode; local schema validation still runs |
 | `providers.glm.thinking` | `enabled` | GLM-5.3-Flash thinking cannot be disabled |
 | `embeddings.filter_model` | `sentence-transformers/all-MiniLM-L6-v2` | Local embedding model for pairing and the later treatment redundancy filter |
-| `embeddings.eval_model` | `TBD` | Different embedding model used only for evaluation |
+| `embeddings.eval_model` | `BAAI/bge-large-en-v1.5` | Different embedding model used only for evaluation |
 
 Role `gap` is accepted by the wrapper and reuses the `extraction` settings, because rule 08 lists gap as an OpenAI LLM step and `models.yaml` has no separate gap block.
 
@@ -313,6 +317,43 @@ Length distributions were inspected on 2026-12-22; truncation caps remain TBD un
 | `source_candidates` | `data/interim/alias_candidates.csv` | Review file used to approve aliases |
 | `aliases` | `{}` until approval | Variant → canonical map used only in lexical matching |
 
+### `configs/generation_common.yaml`
+
+| key | default | controls |
+|---|---|---|
+| `model` | `gpt-6-luna` | Shared generation model |
+| `reasoning_effort` | `TBD` | Shared generation reasoning effort; chosen in the Phase 1 pilot |
+| `temperature` | `0.7` | Shared generation temperature |
+| `max_tokens` | `TBD` | Shared generation output cap; chosen in the Phase 1 pilot |
+| `n_questions` | `10` | Shared N for every baseline arm |
+| `max_words_per_question` | `40` | Per-question word limit stated by both baseline prompts |
+| `seed_policy.base_seed` | `42` | Base seed |
+| `seed_policy.rule` | `base_seed_plus_repeat_id` | Provider seed is `base_seed + repeat_id` |
+| `max_retries` | `2` | Retries after a failed baseline generation |
+| `arms.baseline_naive.prompt` | `prompts/baseline_v1.md` | Secondary baseline prompt |
+| `arms.baseline_naive.prompt_sha256` | `9f72b99796de3f0d1933622cb950565c15678de839b059b8883f23dd5dd41c83` | SHA-256 of the naive baseline prompt body |
+| `arms.baseline_naive.role` | `secondary` | Comparator role of the naive baseline |
+| `arms.baseline_instructed.prompt` | `prompts/baseline_instructed_v1.md` | Primary baseline prompt |
+| `arms.baseline_instructed.prompt_sha256` | `8b233202594fab72ea5de98543b691275d5f59f564b9be048dc65d9977b8aa62` | SHA-256 of the instructed baseline prompt body |
+| `arms.baseline_instructed.role` | `primary` | Comparator role of the instructed baseline |
+| `cv_field` | `cv_text_llm` | Cleaned CV column inserted at `{cv_text_llm}` |
+| `jd_field` | `jd_text_llm` | Cleaned JD column inserted at `{jd_text_llm}` |
+
+### `configs/baseline_v1.yaml`
+
+| key | default | controls |
+|---|---|---|
+| `generation_common` | `configs/generation_common.yaml` | Shared generation settings |
+| `arms.baseline_naive.prompt` | `prompts/baseline_v1.md` | Naive baseline prompt |
+| `arms.baseline_instructed.prompt` | `prompts/baseline_instructed_v1.md` | Instructed baseline prompt |
+| `input_columns.cv` | `cv_text_llm` | Processed cleaned CV column |
+| `input_columns.jd` | `jd_text_llm` | Processed cleaned JD column |
+| `split` | `test` | Split used for the baseline run |
+| `repeat_plan.n_pairs` | `20` | Pairs in the repeat subset |
+| `repeat_plan.n_repeats` | `3` | Repeats per selected pair |
+| `repeat_plan.repeat_ids` | `[0, 1, 2]` | Repeat identifiers |
+| `repeat_plan.seed` | `42` | Seed for choosing the repeat subset |
+
 ### `configs/extraction.yaml`
 
 | key | default | controls |
@@ -331,7 +372,7 @@ Length distributions were inspected on 2026-12-22; truncation caps remain TBD un
 | key | default | controls |
 |---|---|---|
 | `dimensions` | five RO2 names | Allowed competency labels |
-| `n_questions` | `10` | Starting set size for the budget; Phase 1 N is not frozen |
+| `n_questions` | `10` | Starting set size for the competency budget. Shared generation N is `generation_common.n_questions` |
 | `budget.*` | `3/2/2/1/2` | Target count per dimension; must sum to `n_questions` |
 | `redundancy.eval_thresholds` | `[0.70, 0.75, 0.80, 0.85, 0.90]` | Thresholds reported by the redundancy metric |
 | `redundancy.independent_threshold` | `0.75` | Extra threshold independent of the later treatment filter |
@@ -358,7 +399,14 @@ Phase 0.5 extractor variants:
 - `llm`: batched `gpt-6-luna` extraction. Not run live.
 - `hybrid` (recorded choice): union of `skill_ner` (`jjzha/jobbert_skill_extraction`) and `knowledge_ner` (`jjzha/jobbert_knowledge_extraction`), with same-type overlap resolution. No LLM.
 
-Baseline, treatment, and generation ablation arms will be defined when the generation pipelines are implemented in Phases 1–2.
+Phase 1 generation arms:
+
+- `baseline_instructed` (primary comparator): prompt `prompts/baseline_instructed_v1.md`. The same cleaned CV and JD, plus an explicit instruction to cover the five competency types, probe matches and shortfalls, and avoid repetition. No gap matrix, budget enforcement, filter, or MMR. Recorded and hashed. Not yet generated.
+- `baseline_naive` (secondary comparator): prompt `prompts/baseline_v1.md`. The same cleaned CV and JD, without the competency-mix, match/shortfall, or repetition instructions. Recorded and hashed. Not yet generated.
+
+**QuestionSet** (`BaselineGenerator.generate`): `pair_id, arm, repeat_id, questions, raw_response, usage, finish_reason, prompt_hash, config_hash, status, error, attempts, seed, failures`.
+
+Treatment and generation ablation arms will be defined when the treatment pipeline is implemented in Phase 2.
 
 ## Decision log
 
@@ -399,6 +447,13 @@ Baseline, treatment, and generation ablation arms will be defined when the gener
 - 2026-12-23: Raise `classifier.max_tokens` from 1024 to 2048. Alternative: keep 1024. Reason: the user requested 2048 after the completed Phase 0 pilot. Live run `20261223-002314-p0-pilot-live` used 1024 and no classifier call reached that cap (successful retries used 206–264 output tokens; failed first attempts used 219–540). The raise is headroom for GLM thinking tokens, not a measured truncation fix. RO impact: later classifier calls have a higher output ceiling; cache keys that include `max_tokens` will miss the 1024-cap cache; the refreshed dry-run upper bound is $0.03258585.
 - 2026-12-23: Leave `chosen_extractor` as TBD after a request to pin JobSpanBERT. Alternative: record `ner`, fine-tune `jjzha/jobspanbert-base-cased`, or adopt an unofficial third-party checkpoint. Reason: the linked Hugging Face model is a continuously pretrained encoder (`model_type: bert`, no `id2label`). Official SkillSpan token-classification heads remain `jjzha/jobbert_skill_extraction` and `jjzha/jobbert_knowledge_extraction`. Fine-tuning is out of scope without approval, and an unofficial checkpoint has no usable model card. No JobSpanBERT span-F1 was measured in this repository. RO impact: gold packets stay unexported; the existing NER scores remain the only local neural baseline.
 - 2026-12-23: Record `chosen_extractor: hybrid` as the union of `jjzha/jobbert_skill_extraction` and `jjzha/jobbert_knowledge_extraction`. Alternative: keep `ner`, which already loads both heads in one extractor, or wait for a live LLM hybrid. Reason: the user asked to use both public SkillSpan-trained models as a hybrid setting. The recorded hybrid runs the two heads as separate components, then merges spans. Live LLM extraction was not approved. On SkillSpan dev, hybrid strict overall F1 is 0.592 (run `20261223-011635-p0-skillspan-hybrid-dev`) versus NER 0.555 (run `20261222-225453-p0-skillspan-ner-dev`). RO impact: gold packets can use this local extractor; LLM span F1 remains TBD; packets were not exported in this step.
+- 2026-12-23: Phase 1 does not depend on steps 0.5/0.6 (extractor choice and gap annotation), in the numbering used by `progress.md`. Alternative: keep the Phase 0 gate closed until the SkillSpan extractor is chosen and the gap gold set is annotated. Reason: the user directed this decoupling. The Phase 1 baseline generates questions from raw CV + JD and does not use an extractor or gap labels. RO impact: extractor selection and gap annotation remain Phase 0/Phase 2 work; Phase 1 readiness is judged on splits, metrics, cost logging, classifier validation, and the generation/classifier/judge configuration.
+- 2026-12-23: Official pricing re-checked before Phase 1. `gpt-6-luna` remains $0.10 / $0.01 / $0.50 and `glm-5.3-flash` remains $0.15 / $0.03 / $0.50 per 1M input / cached input / output tokens. Alternative: rewrite `configs/pricing.yaml`. Reason: the official pages still match the recorded Standard rates. RO impact: none; cost estimates stay on the same prices.
+- 2026-12-23: Human competency labels are collected in a standalone HTML page. Alternative: label directly in a spreadsheet. Reason: the user asked for browser labelling with one download of all results. The default page embeds the 60 existing draft questions from `20261223-002314-p0-pilot-live` and omits GLM labels. RO impact: human competency labels can be collected without a new API call; those 60 questions are draft pilot questions, not a new ~100-question validation set.
+- 2026-12-23: Set shared N to 10 and implement `BaselineGenerator`. Alternative: keep the earlier shared N=20. Reason: the Phase 1.1 request explicitly set `n_questions=10`. `reasoning_effort` and `max_tokens` remain TBD until the Phase 1 pilot. Baseline inputs are the processed cleaned columns `cv_text_llm` and `jd_text_llm`. RO impact: both baseline arms share one generation contract; the frozen pair table still stores `cv_text` and `jd_text`, so those `*_llm` columns must be present before a live baseline run.
+- 2026-12-23: Record the user-supplied naive baseline prompt as `prompts/baseline_v1.md` (SHA-256 `9f72b99796de3f0d1933622cb950565c15678de839b059b8883f23dd5dd41c83`) and set shared `generation_common.n_questions` to 20. Alternative: leave N TBD, or change the competency budget so it sums to 20. Reason: the user supplied the naive prompt and set shared N=20. The Phase 0 competency budget in `configs/competencies.yaml` still sums to 10 and was left unchanged. RO impact: both baseline prompts are versioned and share N=20; Phase 1 generation has not started.
+- 2026-12-23: Record the user-supplied instructed baseline prompt as `prompts/baseline_instructed_v1.md` (SHA-256 `8b233202594fab72ea5de98543b691275d5f59f564b9be048dc65d9977b8aa62`). Alternative: treat the text as the naive baseline, or rewrite it. Reason: the prompt names the five competency types, asks the model to probe matches and shortfalls, and forbids repetition, which is the `baseline_instructed` comparator. The `{cv_text_llm}` and `{jd_text_llm}` placeholders are filled from the frozen `cv_text` and `jd_text` columns because Step B `*_llm` columns do not exist. N remains TBD. The naive prompt is not recorded. RO impact: the primary baseline prompt is versioned; Phase 1 generation has not started.
+- 2026-12-23: Record the user-filled values `judge.max_tokens=2048` and `embeddings.eval_model=BAAI/bge-large-en-v1.5`. Alternative: leave those keys TBD. Reason: `configs/models.yaml` now contains both values. RO impact: judge calls can be estimated; evaluation embeddings no longer have to reuse `embeddings.filter_model`.
 
 ## Change log
 
@@ -424,3 +479,8 @@ Baseline, treatment, and generation ablation arms will be defined when the gener
 - 2026-12-23: Completed Phase 0 live pilot `20261223-002314-p0-pilot-live` and cache re-run `20261223-002852-p0-pilot-cache`. Raised `classifier.max_tokens` to 2048.
 - 2026-12-23: Retried preprocessing PII QA. Counts unchanged; gate still failed. Left `chosen_extractor` TBD because JobSpanBERT is an encoder, not a released extraction head.
 - 2026-12-23: Recorded JobBERT hybrid as `chosen_extractor`. Hybrid SkillSpan dev run `20261223-011635-p0-skillspan-hybrid-dev` scored strict overall F1 0.592 at $0. Gold packets were not exported.
+- 2026-12-23: Decision log records that Phase 1 does not depend on extractor choice or gap annotation. Phase 1.0 readiness check dry-run `20261223-191928-p0-pilot-dry`. No code or config values changed.
+- 2026-12-23: Added the browser competency-labelling page and `scripts/export_competency_labeler.py`. Documented user-filled `judge.max_tokens=2048` and `embeddings.eval_model=BAAI/bge-large-en-v1.5`.
+- 2026-12-23: Recorded and hashed `prompts/baseline_instructed_v1.md` and added `configs/generation_common.yaml`. N and the naive baseline prompt remain TBD.
+- 2026-12-23: Recorded and hashed `prompts/baseline_v1.md`. Shared `generation_common.n_questions` is 20.
+- 2026-12-23: Added `BaselineGenerator` and `configs/baseline_v1.yaml`. Shared N is 10. Baseline cache keys include `repeat_id`.

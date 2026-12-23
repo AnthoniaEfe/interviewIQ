@@ -106,8 +106,9 @@ FILLED_BUDGET = {
 class FakeProvider:
     """Deterministic stand-in for OpenAI/GLM. Records calls; never uses the network."""
 
-    def __init__(self, replies: list[str] | None = None) -> None:
+    def __init__(self, replies: list[str] | None = None, finish_reasons: list[str] | None = None) -> None:
         self.replies = list(replies or ["ok"])
+        self.finish_reasons = list(finish_reasons or [])
         self.calls: list[dict[str, Any]] = []
 
     def complete(
@@ -137,7 +138,14 @@ class FakeProvider:
         if not self.replies:
             raise AssertionError("FakeProvider ran out of canned replies.")
         text = self.replies.pop(0)
-        return ProviderResponse(text=text, input_tokens=11, cached_tokens=0, output_tokens=7)
+        finish_reason = self.finish_reasons.pop(0) if self.finish_reasons else "stop"
+        return ProviderResponse(
+            text=text,
+            input_tokens=11,
+            cached_tokens=0,
+            output_tokens=7,
+            finish_reason=finish_reason,
+        )
 
 
 def write_project(root: Path, *, models=None, pricing=None, budget=None) -> Path:

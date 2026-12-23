@@ -32,7 +32,8 @@ Assume the reader (user, examiner, future contributor) has **no prior knowledge*
 - Never claim an improvement unless an experiment output file supports it.
 
 ## Models and Phases (see 09-phase-plan.mdc)
-- Generation, extraction, and gap LLM steps: OpenAI `gpt-6-luna`. LLM-judging/classification: Z.AI `glm-5.3-flash`. Models pinned in `configs/models.yaml`.
-- Project order: Phase 0 foundations → **Phase 1 baseline (no treatment)** → **Phase 2 treatment** → Phase 3 comparison + human study.
-- Human ratings are the primary evidence; GLM scores are secondary and must be validated against humans.
+- Generation and extraction: OpenAI `gpt-6-luna`. LLM-judging and competency classification: Z.ai `glm-5.3-flash`. No other providers. Models pinned in `configs/models.yaml`.
+- Project order: Phase 0 foundations → **Phase 1 baselines (no treatment): `baseline_naive` and `baseline_instructed`** → **Phase 2 treatment** → Phase 3 comparison + human study.
+- **Primary comparator:** the treatment is compared against `baseline_instructed` (a well-prompted LLM: raw CV + JD plus an explicit instruction to cover the five competency types, probe strengths and gaps, and avoid repetition). `baseline_naive` is the secondary comparator. The thesis claim is supported only if the treatment beats the instructed baseline.
+- Human ratings are the primary evidence; GLM-5.3-Flash scores are secondary and must be validated against humans.
 - Cost and token rules in `08-cost-and-token-budget.mdc` apply to every task.

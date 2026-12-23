@@ -30,8 +30,7 @@ def test_repo_configs_raise_on_tbd() -> None:
     assert config.role_settings("classifier").max_tokens == 2048
     with pytest.raises(ConfigError, match="TBD"):
         config.role_settings("extraction")
-    with pytest.raises(ConfigError, match="TBD"):
-        config.role_settings("judge")
+    assert config.role_settings("judge").max_tokens == 2048
     budget = config.budget()
     assert budget.per_run_cap == 5.0
     assert budget.phase_caps["p0"] == 5.0

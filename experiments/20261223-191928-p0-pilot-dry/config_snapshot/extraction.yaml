@@ -1,0 +1,11 @@
+# Skill extractor used to propose JD requirements for gap annotation.
+# 2026-12-23: chosen_extractor is the JobBERT hybrid of the two public
+# SkillSpan token-classification heads. No LLM is used. Inference only.
+chosen_extractor: hybrid
+allowed_extractors: [lexical, ner, llm, hybrid]
+skill_model: jjzha/jobbert_skill_extraction
+knowledge_model: jjzha/jobbert_knowledge_extraction
+hybrid_components: [skill_ner, knowledge_ner]
+packet_seed: 42
+annotators: [A, B]
+batch_size: 250

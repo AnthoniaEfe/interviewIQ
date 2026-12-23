@@ -26,7 +26,13 @@ Write `experiments/<run_id>/analysis/` with: `metrics_per_set.csv`, `summary.jso
 ## Interpretation discipline
 For each metric: state hypothesis (H1: treatment > baseline, or < for redundancy), result, effect size, CI, and whether the finding supports the RO. Include negative/null results. Add a threats-to-validity note (LLM nondeterminism, rater bias, small N, synthetic data, embedding-model dependence, prompt sensitivity) to `report.md`.
 
-## LLM-judge (GLM) validation
-- GLM scores relevance/competency labels as a secondary, scalable signal. Validate on the human-rated subset: Spearman/weighted kappa vs human means; report bias (e.g. length, position). Use identical judge prompts, order-randomised, for both phases. Keep GLM temperature 0.0, top_p 0.95, and reasoning_effort low for every judged item.
-- GLM scores alone are insufficient for an improvement claim; the primary claim needs human evidence.
+## LLM-judge (GLM-5.3-Flash) validation
+- GLM-5.3-Flash scores relevance/competency labels as a secondary, scalable signal. Validate on the human-rated subset: Spearman/weighted kappa vs human means; report bias (e.g. length, position). Use identical judge prompts, order-randomised, for both phases.
+- Never use GLM-5.3-Flash scores alone to claim an improvement; the primary claim needs human evidence.
 - Compare Phase 1 vs Phase 2 on identical pairs (paired tests); report cost per set alongside quality.
+
+## Comparators and claims (added)
+- **Primary family:** treatment vs `baseline_instructed` on the four metrics (Holm correction across the four). A claim of improvement requires this family.
+- **Secondary family:** treatment vs `baseline_naive`, and `baseline_instructed` vs `baseline_naive` (Holm within the family). Report how much of any gain is explained by prompting alone.
+- If the treatment beats naive but not instructed, report that honestly; it is a valid result and must be discussed, not hidden.
+- Ablations remain exploratory unless pre-registered.

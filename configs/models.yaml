@@ -21,7 +21,7 @@ judge:
   model: glm-5.3-flash
   temperature: 0.0
   top_p: 0.95
-  max_tokens: TBD
+  max_tokens: 2048
   reasoning_effort: low
 classifier:
   provider: glm
@@ -44,4 +44,4 @@ embeddings:
   # Local sentence-transformers model for pairing and the later redundancy filter.
   # eval_model must stay a different model so evaluation is not circular.
   filter_model: sentence-transformers/all-MiniLM-L6-v2
-  eval_model: TBD        # DIFFERENT model used only for evaluation (avoid circularity)
+  eval_model: BAAI/bge-large-en-v1.5        # DIFFERENT model used only for evaluation (avoid circularity)
