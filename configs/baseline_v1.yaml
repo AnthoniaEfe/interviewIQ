@@ -12,5 +12,7 @@ split: test
 repeat_plan:
   n_pairs: 20
   n_repeats: 3
-  repeat_ids: [0, 1, 2]
+  # Repeat 1 is the main test run. Repeats 2 and 3 are the nondeterminism repeats.
+  repeat_ids: [1, 2, 3]
   seed: 42
+  pairs_file: data/splits/repeat20.json
