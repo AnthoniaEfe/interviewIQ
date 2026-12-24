@@ -81,4 +81,5 @@ Notes:
 - `20261224-p1-score-main-classifier-live` classified the 400 main test sets. One batch omitted a question id and was retried after cache invalidation. The live log contains 600 paid calls and 599 later cache hits. Logged cost $0.14482923.
 - Cumulative project cost is $0.4536215. Phase 0 remaining budget is $4.98654 of $5. Phase 1 spend is $0.4401615 of $10.
 - Phase 1.9 freeze check on 2026-12-24 made no API calls. Phase 1 total remains $0.4401615 against the $10 Phase 1 budget, leaving $9.5598385.
+- Phase 1.5 gate close on 2026-12-24 made no API calls. Phase 1 total remains $0.4401615. Cumulative project cost remains $0.4536215.
 - Cost per completed pilot question set, counting the earlier cached generation, is $0.0075493 / 10 = $0.00075493. This is a Phase 0 draft-pilot figure, not the Phase 1 baseline cost.

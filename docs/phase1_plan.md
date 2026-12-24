@@ -18,16 +18,16 @@ Gate rule from the phase plan: both baselines frozen. Any later change to a base
 | 1.4 GLM-5.3-Flash judge scores for both arms | done | `20261224-p1-judge-r1-live`: 400/400 sets. Prompt `prompts/judge_relevance_v1.md`. Stability `20261224-p1-judge-stability-r2-live`. Judge scores remain secondary to later human ratings. |
 | 1.5 Baseline results section in `report.md` | done | `report.md` sections 4.10–4.12, 5.9, 6.1 and Appendix A. Treatment results TBD. No improvement claim. |
 | 1.5 Update `progress.md` and `docs/costs.md` | done | Phase 1 spend $0.4401615 of $10. Cumulative project cost $0.4536215. |
-| 1.5 Hash freeze and verify script | done | `scripts/freeze_baseline.py` wrote `experiments/BASELINE_FREEZE.json`. `scripts/verify_baseline_freeze.py` returned ok. Pre-commit definition `.pre-commit-config.yaml` and CI `.github/workflows/baseline-freeze.yml` run the verifier. Hooks were not installed into `.git/`. |
-| 1.5 Tag git `baseline-v1` | not done | Tag was requested only if every item is green. The working tree is dirty, HEAD is `80340fad9a2031b4a87120dbf54eb7ee6a2a8b2e` (`phase 1.6 complete`), and a commit was not requested. Tagging that commit would omit the later freeze artefacts. |
-| Gate: both baselines frozen | partial | Output hashes are recorded and verify cleanly. The git tag `baseline-v1` is not created. Phase 2 is not started. |
+| 1.5 Hash freeze and verify script | done | `scripts/freeze_baseline.py` wrote `experiments/BASELINE_FREEZE.json`. `scripts/verify_baseline_freeze.py` returned ok. Pre-commit definition `.pre-commit-config.yaml` and CI `.github/workflows/baseline-freeze.yml` run the verifier. The verifier uses the standard library only, so CI does not install NumPy. Hooks were not installed into `.git/`. |
+| 1.5 Tag git `baseline-v1` | done | Annotated tag `baseline-v1` points at commit `76959c7f2b88ab6d3d155d3e21b8a0c5107d0225` (`phase 1 complete`). `scripts/verify_baseline_freeze.py` passed immediately before tagging. The tag was not pushed. |
+| Gate: both baselines frozen | done | Output hashes verify. Tag `baseline-v1` exists. Phase 2 is not started. |
 
 ## Gate status
 
-**Open.** The scientific Phase 1 artefacts are frozen and `scripts/verify_baseline_freeze.py` passes, but step 1.5 is incomplete because `baseline-v1` has not been tagged. Phase 2 was not started.
+**Passed on 2026-12-24.** Both baselines are frozen, step 1.5 is complete, and `scripts/verify_baseline_freeze.py` passes. Phase 2 was not started.
 
 ## Remaining items
 
-- Commit the Phase 1 freeze files if requested.
-- Create tag `baseline-v1` only after that commit, and only if the verifier still passes.
+- Keep Phase 1 outputs immutable.
 - Do not change a frozen baseline prompt, model, or generation parameter without creating `baseline-v2`.
+- Phase 2 may start only after this gate, and only when requested.

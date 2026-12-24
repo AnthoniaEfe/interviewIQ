@@ -13,4 +13,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: Verify Phase 1 baseline freeze
+        # Hash checks use the standard library only. Installing the full
+        # scientific stack is unnecessary for this gate.
         run: python scripts/verify_baseline_freeze.py

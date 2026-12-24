@@ -23,6 +23,26 @@ def test_live_baseline_freeze_round_trip(tmp_path: Path) -> None:
     assert result["n_runs"] == 6
 
 
+def test_verify_script_runs_without_third_party_packages() -> None:
+    import os
+    import subprocess
+    import sys
+
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    result = subprocess.run(
+        [sys.executable, "-S", str(ROOT / "scripts" / "verify_baseline_freeze.py")],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is True
+
+
 def test_verify_fails_when_a_prompt_hash_changes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     write_freeze(ROOT)
     freeze = ROOT / "experiments" / "BASELINE_FREEZE.json"

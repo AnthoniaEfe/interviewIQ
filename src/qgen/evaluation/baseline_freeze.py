@@ -11,12 +11,11 @@ outputs have not yet been regenerated.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 from pathlib import Path
 from typing import Any
-
-from qgen.data.prep.manifest import file_sha256
 
 FREEZE_NAME = "BASELINE_FREEZE.json"
 SPEC_FILES = (
@@ -55,6 +54,19 @@ OUTPUT_NAMES = (
 
 class BaselineFreezeError(RuntimeError):
     """Raised when the baseline freeze cannot be written or verified."""
+
+
+def file_sha256(path: Path) -> str:
+    """Return the SHA-256 hex digest of a file.
+
+    This duplicates the preprocessing helper so freeze verification stays on
+    the standard library and does not import NumPy, pandas, or YAML.
+    """
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def freeze_path(root: Path) -> Path:

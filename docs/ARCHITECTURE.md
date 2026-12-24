@@ -116,9 +116,9 @@ flowchart LR
 | `scripts/analyze_nondeterminism.py` | Per-metric mean, SD and ICC across repeats; exact and cosine set-overlap; coefficient of variation of question count and length | RO3, RO4 | repeat question sets, optional metric files, `embeddings.eval_model` | `experiments/<run_id>/analysis/nondeterminism.csv`, five-line summary | N |
 | `scripts/calibrate_pilot.py` | Phase 1.2 pilot calibration on dev pairs | RO3 | `configs/pilot_baseline.yaml` | `docs/pilot_baseline.md` | N |
 | `scripts/pilot_p0.py` | Phase 0 cost-logger pilot on ≤10 dev pairs; dry-run by default | RO3 | frozen dev pairs, draft and classifier prompts | `experiments/<run_id>/` snapshot, logs, metrics | N |
-| `src/qgen/evaluation/baseline_freeze.py` | Hash and verify the Phase 1 baseline prompts, configs, split manifest, live run outputs, and metric/scorer git blobs | RO3 | freeze inputs listed in `experiments/BASELINE_FREEZE.json` | freeze file or mismatch error | N |
+| `src/qgen/evaluation/baseline_freeze.py` | Hash and verify the Phase 1 baseline prompts, configs, split manifest, live run outputs, and metric/scorer git blobs. Uses the standard library only. | RO3 | freeze inputs listed in `experiments/BASELINE_FREEZE.json` | freeze file or mismatch error | N |
 | `scripts/freeze_baseline.py` | Write `experiments/BASELINE_FREEZE.json` | RO3 | prompts, configs, live p1 runs | `experiments/BASELINE_FREEZE.json` | N |
-| `scripts/verify_baseline_freeze.py` | Recompute freeze hashes and fail on any mismatch | RO3 | `experiments/BASELINE_FREEZE.json` | exit 0 or 2 | N |
+| `scripts/verify_baseline_freeze.py` | Recompute freeze hashes and fail on any mismatch. Standard library only, so CI can run it without installing NumPy. | RO3 | `experiments/BASELINE_FREEZE.json` | exit 0 or 2 | N |
 
 ## Data contracts
 
@@ -565,6 +565,8 @@ Treatment and generation ablation arms will be defined when the treatment pipeli
 - 2026-12-24: Classifier batches must return a valid competency for every requested question id. Alternative: keep a schema that only checks item shape, or drop the incomplete batch. Reason: live run `20261224-p1-score-main-classifier-live` received one reply with a malformed id, which passed the JSON schema and then failed label mapping. The wrapper now retries that batch. RO impact: coverage metrics can be computed without inventing labels.
 - 2026-12-24: Freeze the Phase 1 baseline outputs after the repeats 1–3 nondeterminism analysis. Alternative: keep the earlier repeats 2–3 floor, or rewrite `configs/baseline_v1.freeze.json`. Reason: the spec freeze hashes still match, and the variance floor should use all three planned repeats. RO impact: RO3, RO4. The git tag `baseline-v1` was not created.
 - 2026-12-24: Record the Phase 1.9 freeze in `experiments/BASELINE_FREEZE.json` and verify it with `scripts/verify_baseline_freeze.py`. Alternative: keep only `configs/baseline_v1.freeze.json`. Reason: the gate needs hashes of prompts, configs, the split manifest, live main and repeat outputs, and the metric/scorer git blobs. RO impact: RO3. The git tag `baseline-v1` was not created because the working tree is dirty and a commit was not requested.
+- 2026-12-24: Close the Phase 1 gate and create tag `baseline-v1` on commit `76959c7f2b88ab6d3d155d3e21b8a0c5107d0225`. Alternative: leave the gate open until a later request. Reason: step 1.5 requires the tag after the freeze verifier passes, and the working tree was clean. RO impact: RO3. The tag was not pushed. Phase 2 was not started.
+- 2026-12-24: Keep baseline freeze verification on the standard library. Alternative: install the full project dependencies in GitHub Actions. Reason: CI failed because `qgen.evaluation.__init__` imported NumPy, and importing `qgen.data.prep.manifest` would next require pandas and other packages. Hash checks do not need that stack. RO impact: RO3. Frozen metric and scorer blobs are unchanged.
 
 ## Change log
 
@@ -607,3 +609,5 @@ Treatment and generation ablation arms will be defined when the treatment pipeli
 - 2026-12-24: Added `data/splits/repeat20.json`, `data/splits/manifest_notes.json`, `--pairs-file` on `scripts/run_baseline.py`, and `scripts/analyze_nondeterminism.py`. Baseline cache keys now include `arm`.
 - 2026-12-24: Wrote `configs/baseline_v1.outputs.freeze.json` after nondeterminism run `20261224-p1-nondeterminism-r123`.
 - 2026-12-24: Added `scripts/freeze_baseline.py`, `scripts/verify_baseline_freeze.py`, and `experiments/BASELINE_FREEZE.json`.
+- 2026-12-24: Created annotated tag `baseline-v1` on `76959c7` and recorded the Phase 1 gate as passed.
+- 2026-12-24: Made baseline freeze verification stdlib-only so `.github/workflows/baseline-freeze.yml` can run without installing NumPy.
