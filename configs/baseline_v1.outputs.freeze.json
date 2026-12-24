@@ -1,0 +1,43 @@
+{
+  "name": "baseline-v1-outputs",
+  "frozen_on": "2026-12-24",
+  "git_hash": "80340fad9a2031b4a87120dbf54eb7ee6a2a8b2e",
+  "dirty": true,
+  "spec_freeze": "configs/baseline_v1.freeze.json",
+  "spec_freeze_sha256": "6463957c0bc4f3e9a4c73242571a1b9c20b3a2c816c68a14939ef6de4b22a811",
+  "split_pair_ids_sha256": "a3ab68bcad2f3d0eb1cf1bf26a2dff07ecf921345dbd0c05bc423fafce5f6311",
+  "primary_comparator": "baseline_instructed",
+  "secondary_comparator": "baseline_naive",
+  "main_runs": {
+    "baseline_naive": "20261224-011546-p1-naive-main-live",
+    "baseline_instructed": "20261224-011827-p1-instructed-main-live"
+  },
+  "repeat_runs": [
+    "20261224-005038-p1-naive-r2-live",
+    "20261224-005102-p1-naive-r3-live",
+    "20261224-005125-p1-instructed-r2-live",
+    "20261224-005148-p1-instructed-r3-live"
+  ],
+  "classifier_run": "20261224-p1-score-main-classifier-live",
+  "judge_run": "20261224-p1-judge-r1-live",
+  "judge_stability_run": "20261224-p1-judge-stability-r2-live",
+  "nondeterminism_run": "20261224-p1-nondeterminism-r123",
+  "summary_run": "20261224-p1-baseline-summary-r123",
+  "sha256": {
+    "experiments/20261224-011546-p1-naive-main-live/all_sets.jsonl": "9fd001304a5208d6a6a5b802a102ab4c73b353e4486f2a01eb6fa6b157921dd0",
+    "experiments/20261224-011827-p1-instructed-main-live/all_sets.jsonl": "370003cf00825f9f9cf93ea395f0a8fee4934a13ff772201d663b1ee28cb1fd0",
+    "experiments/20261224-005038-p1-naive-r2-live/all_sets.jsonl": "a38634fcbf8b8d2e2b94eeaaf19c5f296595cbf80ee4459de4a722358a45408d",
+    "experiments/20261224-005102-p1-naive-r3-live/all_sets.jsonl": "95e5b44e476b58584a1d04e32b21d247e4849af2a2f26ff5f9344a21a6fa7ae4",
+    "experiments/20261224-005125-p1-instructed-r2-live/all_sets.jsonl": "9b6ca0af9be8c7dffb5f2c5c3f9951db2970a7bd644c3048e2a685f16901b8e3",
+    "experiments/20261224-005148-p1-instructed-r3-live/all_sets.jsonl": "f6d0ab997f8307916596a844d2bc05e5209092f6c7118bc9d686bedda8788691",
+    "experiments/20261224-p1-nondeterminism-r123/analysis/nondeterminism.csv": "f3da7c8e956c0e134eb9497fd3ee3dc66d2be3da6ec6a4d2f092aae1b670e9c4",
+    "experiments/20261224-p1-baseline-summary-r123/analysis/summary.json": "d5903eaae9a7b24a01ef6f8202e25e796976bd28c19129b65f0c57154a5799e9",
+    "prompts/judge_relevance_v1.md": "11c6cdf9e218f9906647bb46c0bcb140077dc8856eb9773257f8a7d32f4f1ef7",
+    "prompts/classify_competency_pilot.md": "5b351da8fe44d3d595bb86b343bf12bb142009b1aec9779b749847dca92df70b"
+  },
+  "notes": [
+    "Phase 1 baseline outputs are frozen. Treatment results remain TBD.",
+    "The git tag baseline-v1 was not created in this freeze.",
+    "Any later change to a baseline prompt, model, or generation parameter creates baseline-v2 and requires a full re-run of both arms."
+  ]
+}

@@ -22,4 +22,14 @@ judge:
   temperature: 0.0
   concurrency: 4
   stability_pairs_per_arm: 20
+summary:
+  bootstrap_draws: 10000
+  bootstrap_seed: 42
+  keyword_groups:
+    software_engineering: [".NET", "Android", "C++", "Flutter", "Golang", "iOS", "Java", "JavaScript", "Node.js", "PHP", "Python", "Ruby", "Rust", "Scala", "Unity"]
+    data: ["Data Analyst", "Data Engineer", "Data Science", "SQL"]
+    infrastructure: ["DevOps", "Security", "Sysadmin"]
+    quality: ["QA", "QA Automation"]
+    product_and_delivery: ["Business Analyst", "Lead", "Product Manager", "Project Manager", "Scrum Master", "Salesforce"]
+    writing: ["Technical Writing"]
 

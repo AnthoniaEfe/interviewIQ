@@ -1,0 +1,162 @@
+{
+  "name": "baseline-v1",
+  "frozen_on": "2026-12-24",
+  "git_hash": "80340fad9a2031b4a87120dbf54eb7ee6a2a8b2e",
+  "dirty": true,
+  "sha256": {
+    "prompts/baseline_v1.md": "2d4b5c90b668554aa3148881d7c8592b8d42c287706ce5122ad2502eab53af4d",
+    "prompts/baseline_instructed_v1.md": "6bf9c28cfae8bd97447853ce0e70b28657cef463733c01764b1ed13de7ea691a",
+    "configs/generation_common.yaml": "c11bb132b38dbd85e36fcbc812caf921a967a4be910a0aa3d1e80164fae56a44",
+    "configs/baseline_v1.yaml": "7f2775d9fd4bfff003680d6637dbca33bf3b767dc10190195aedcdd2760a36b1",
+    "configs/models.yaml": "c31c6c714fe07a5b809ff22ab2d8ca907a062a12ef043ed2298afcb5961e0045",
+    "configs/pricing.yaml": "8dc40cce3873cc7dd2baa6625deefeaa37214b7a90c55fa2af508fd7ab808c19",
+    "configs/metrics.yaml": "1b6dc8c9322eb93e13cffa1f6c4467ff6f04966c4b2e3ca3b5a1a4fc6f083470",
+    "prompts/judge_relevance_v1.md": "11c6cdf9e218f9906647bb46c0bcb140077dc8856eb9773257f8a7d32f4f1ef7",
+    "prompts/classify_competency_pilot.md": "5b351da8fe44d3d595bb86b343bf12bb142009b1aec9779b749847dca92df70b",
+    "prompts/classify_competency_v2.md": "e5270b77672cd21e1c3c900a79990e317d0ace2a3727001f3a68984403595f84",
+    "data/splits/manifest.json": "7616834bce81a5338f6efb0a056091ad368059ea98d275ae350675e4570774aa"
+  },
+  "git_blob": {
+    "src/qgen/evaluation/metrics.py": "d21255289607b1212db18dab0c15364c8c02a341",
+    "src/qgen/evaluation/score_sets.py": "8ac7e79b1080fa3384f8cebf452d39abdfc54aa7",
+    "scripts/score_sets.py": "2ddf5aa10430947fe0d20a659a0c13a1133bfb9b"
+  },
+  "runs": {
+    "20261224-011546-p1-naive-main-live": {
+      "all_sets.jsonl": {
+        "present": true,
+        "path": "experiments/20261224-011546-p1-naive-main-live/all_sets.jsonl",
+        "sha256": "9fd001304a5208d6a6a5b802a102ab4c73b353e4486f2a01eb6fa6b157921dd0"
+      },
+      "metrics_per_set.csv": {
+        "present": true,
+        "path": "experiments/20261224-011546-p1-naive-main-live/analysis/metrics_per_set.csv",
+        "sha256": "7bc2dc2167837c1c83fbda746d8814170b453dab8567998f79db0134885490ae"
+      },
+      "judge_scores.csv": {
+        "present": true,
+        "path": "experiments/20261224-011546-p1-naive-main-live/analysis/judge_scores.csv",
+        "sha256": "cf45b43b3bb997d9c6afce1a7aa6bfe2220a738814bc5d43d8b6f340ef95e790"
+      },
+      "cost_summary.json": {
+        "present": true,
+        "path": "experiments/20261224-011546-p1-naive-main-live/cost_summary.json",
+        "sha256": "87f1f9b01f7512e49bbbbdb332538b5767d791b375e412687d4ac5b5c191b6a5"
+      }
+    },
+    "20261224-011827-p1-instructed-main-live": {
+      "all_sets.jsonl": {
+        "present": true,
+        "path": "experiments/20261224-011827-p1-instructed-main-live/all_sets.jsonl",
+        "sha256": "370003cf00825f9f9cf93ea395f0a8fee4934a13ff772201d663b1ee28cb1fd0"
+      },
+      "metrics_per_set.csv": {
+        "present": true,
+        "path": "experiments/20261224-011827-p1-instructed-main-live/analysis/metrics_per_set.csv",
+        "sha256": "c2842623ad3ee263f8bcadb7b21b1f15b0d24c6575ab8b1b4fe4d8f1dd5ba540"
+      },
+      "judge_scores.csv": {
+        "present": true,
+        "path": "experiments/20261224-011827-p1-instructed-main-live/analysis/judge_scores.csv",
+        "sha256": "8aab97007e79ef7359dd346001258b87b24d849630e5e54c35aa5d8f477546d5"
+      },
+      "cost_summary.json": {
+        "present": true,
+        "path": "experiments/20261224-011827-p1-instructed-main-live/cost_summary.json",
+        "sha256": "3a8f7c6081c075a0b098a8b7a4748056badabcf592fd1b3f87845925a642be73"
+      }
+    },
+    "20261224-005038-p1-naive-r2-live": {
+      "all_sets.jsonl": {
+        "present": true,
+        "path": "experiments/20261224-005038-p1-naive-r2-live/all_sets.jsonl",
+        "sha256": "a38634fcbf8b8d2e2b94eeaaf19c5f296595cbf80ee4459de4a722358a45408d"
+      },
+      "metrics_per_set.csv": {
+        "present": true,
+        "path": "experiments/20261224-005038-p1-naive-r2-live/analysis/metrics_per_set.csv",
+        "sha256": "9726d04698914d0888187a5e8daca719ffd13dc3efc1d106d6e78ca9fba6fb40"
+      },
+      "judge_scores.csv": {
+        "present": false,
+        "path": null,
+        "sha256": null
+      },
+      "cost_summary.json": {
+        "present": true,
+        "path": "experiments/20261224-005038-p1-naive-r2-live/cost_summary.json",
+        "sha256": "397f17acf708744083727ac2b61ddc4ec6275072404801d4ba047685402800b2"
+      }
+    },
+    "20261224-005102-p1-naive-r3-live": {
+      "all_sets.jsonl": {
+        "present": true,
+        "path": "experiments/20261224-005102-p1-naive-r3-live/all_sets.jsonl",
+        "sha256": "95e5b44e476b58584a1d04e32b21d247e4849af2a2f26ff5f9344a21a6fa7ae4"
+      },
+      "metrics_per_set.csv": {
+        "present": true,
+        "path": "experiments/20261224-005102-p1-naive-r3-live/analysis/metrics_per_set.csv",
+        "sha256": "9734bb84346d104f87fd14198c939be36bd90bd28515cd7bda1e8f094252633e"
+      },
+      "judge_scores.csv": {
+        "present": false,
+        "path": null,
+        "sha256": null
+      },
+      "cost_summary.json": {
+        "present": true,
+        "path": "experiments/20261224-005102-p1-naive-r3-live/cost_summary.json",
+        "sha256": "ebf45e0fb68d4c610bbd5ac08e83cb64765057fa77b05c8878716a58a10ce28b"
+      }
+    },
+    "20261224-005125-p1-instructed-r2-live": {
+      "all_sets.jsonl": {
+        "present": true,
+        "path": "experiments/20261224-005125-p1-instructed-r2-live/all_sets.jsonl",
+        "sha256": "9b6ca0af9be8c7dffb5f2c5c3f9951db2970a7bd644c3048e2a685f16901b8e3"
+      },
+      "metrics_per_set.csv": {
+        "present": true,
+        "path": "experiments/20261224-005125-p1-instructed-r2-live/analysis/metrics_per_set.csv",
+        "sha256": "3849f3f885a4ba89879e4881b847507da3cbd6bba0e143f9b6a554e124e6143b"
+      },
+      "judge_scores.csv": {
+        "present": false,
+        "path": null,
+        "sha256": null
+      },
+      "cost_summary.json": {
+        "present": true,
+        "path": "experiments/20261224-005125-p1-instructed-r2-live/cost_summary.json",
+        "sha256": "a59e5811aae88dfdc6adc9f9ad369448cc149c4ffbd9094a2476ed7c1e2b02fb"
+      }
+    },
+    "20261224-005148-p1-instructed-r3-live": {
+      "all_sets.jsonl": {
+        "present": true,
+        "path": "experiments/20261224-005148-p1-instructed-r3-live/all_sets.jsonl",
+        "sha256": "f6d0ab997f8307916596a844d2bc05e5209092f6c7118bc9d686bedda8788691"
+      },
+      "metrics_per_set.csv": {
+        "present": true,
+        "path": "experiments/20261224-005148-p1-instructed-r3-live/analysis/metrics_per_set.csv",
+        "sha256": "1cb00f8cf9ac89883bb6548db358b07ebe3824f7bc807d01c6786c986c24203c"
+      },
+      "judge_scores.csv": {
+        "present": false,
+        "path": null,
+        "sha256": null
+      },
+      "cost_summary.json": {
+        "present": true,
+        "path": "experiments/20261224-005148-p1-instructed-r3-live/cost_summary.json",
+        "sha256": "e5b6195752297d618a671185474ce5e61627c8a562ce5296f5592e6db99a3187"
+      }
+    }
+  },
+  "notes": [
+    "Repeat runs were not judged, so a missing judge_scores.csv is recorded as absent.",
+    "This freeze does not create a git tag."
+  ]
+}

@@ -186,6 +186,24 @@ def estimate_classifier(client: LLMClient, batches: Sequence[Mapping[str, Any]])
     }
 
 
+def require_batch_labels(parsed: Any, questions: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """Reject a classifier reply that omits or mislabels any requested question id."""
+    if not isinstance(parsed, Mapping):
+        raise ConfigError("Classifier did not return a JSON object.")
+    by_id = {
+        str(item.get("id")): str(item.get("competency"))
+        for item in parsed.get("items", [])
+    }
+    labels: dict[str, str] = {}
+    for question in questions:
+        question_id = str(question["id"])
+        label = by_id.get(question_id)
+        if label not in DIMENSIONS:
+            raise ConfigError(f"Classifier returned an invalid label for {question_id}: {label!r}")
+        labels[question_id] = label
+    return labels
+
+
 def classify_batches(
     classifier: CompetencyClassifier,
     batches: Sequence[Mapping[str, Any]],
@@ -199,34 +217,30 @@ def classify_batches(
         overrides: dict[str, Any] = {"temperature": 0.0}
         if classifier.max_tokens is not None:
             overrides["max_tokens"] = classifier.max_tokens
+
+        def accept(parsed: Any) -> None:
+            require_batch_labels(parsed, batch["questions"])
+
         completion = classifier.client.complete(
             "classifier",
             batch["messages"],
             CLASSIFY_SCHEMA,
             pair_id=batch["pair_id"],
+            accept=accept,
             **overrides,
         )
         if completion.dry_run:
             return []
         if str(completion.finish_reason or "") == "length":
             raise ConfigError("Classifier finish_reason=length.")
-        parsed = completion.parsed
-        if not isinstance(parsed, Mapping):
-            raise ConfigError("Classifier did not return a JSON object.")
-        by_id = {
-            str(item.get("id")): str(item.get("competency"))
-            for item in parsed.get("items", [])
-        }
+        by_id = require_batch_labels(completion.parsed, batch["questions"])
         rows = []
         for question in batch["questions"]:
             question_id = str(question["id"])
-            label = by_id.get(question_id)
-            if label not in DIMENSIONS:
-                raise ConfigError(f"Classifier returned an invalid label for {question_id}: {label!r}")
             rows.append(
                 {
                     "question_id": question_id,
-                    "competency": label,
+                    "competency": by_id[question_id],
                     "prompt_file_hash": classifier.prompt_hash,
                     "call_prompt_hash": completion.prompt_hash,
                     "finish_reason": completion.finish_reason,

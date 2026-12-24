@@ -138,6 +138,36 @@ def test_classifier_batches_are_blind_and_use_temperature_zero(tmp_path: Path) -
     assert "baseline_naive" not in sent and "baseline_instructed" not in sent
 
 
+def test_classifier_retries_when_a_question_id_is_missing(tmp_path: Path) -> None:
+    from qgen.evaluation.score_sets import classify_batches
+    from qgen.llm.cache import LLMCache
+    from qgen.llm.client import LLMClient, RunContext
+    from qgen.config import load_config
+    from tests.conftest import FakeProvider, write_project
+
+    root = write_project(tmp_path)
+    sets = [{"pair_id": "p1", "arm": "baseline_naive", "repeat_id": 1, "status": "ok", "questions": ["alpha", "beta"]}]
+    pairs = {"p1": {"pair_id": "p1", "jd_text_llm": "job", "cv_text_llm": "cv"}}
+    ids = [opaque_question_id(sets[0], index) for index, _ in enumerate(sets[0]["questions"])]
+    incomplete = json.dumps({"items": [{"id": ids[0], "competency": "technical"}, {"id": "q-wrong", "competency": "behavioural"}]})
+    complete = json.dumps({"items": [{"id": item, "competency": "technical"} for item in ids]})
+    provider = FakeProvider([incomplete, complete])
+    config = load_config(root)
+    run = RunContext("score-retry", "p1", "classifier", "classifier", experiments_dir=config.experiments_dir)
+    client = LLMClient(run, config=config, providers={"glm": provider}, cache=LLMCache(root / ".cache" / "llm"))
+    classifier = CompetencyClassifier(
+        client,
+        prompt_template="JD {{jd_text}}\n{{questions_json}}",
+        prompt_hash="abc",
+        batch_size=8,
+        seed=42,
+        temperature=0.0,
+    )
+    labels = classify_batches(classifier, plan_classifier_batches(sets, pairs, classifier), concurrency=1)
+    assert set(labels) == set(ids)
+    assert len(provider.calls) == 2
+
+
 def test_scorer_leaves_coverage_unset_without_labels(tmp_path: Path) -> None:
     sets = [{"pair_id": "p1", "arm": "arm_a", "repeat_id": 1, "status": "ok", "questions": ["alpha", "beta"]}]
     pairs = {"p1": {"pair_id": "p1", "jd_text_llm": "job", "cv_text_llm": "cv"}}

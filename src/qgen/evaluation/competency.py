@@ -208,11 +208,25 @@ class CompetencyClassifier:
         if self.max_tokens is not None:
             overrides["max_tokens"] = self.max_tokens
         for batch in self.planned_batches(questions, jd_text=jd_text):
+            def accept(parsed: Any, batch: Mapping[str, Any] = batch) -> None:
+                if not isinstance(parsed, Mapping):
+                    raise CompetencyError("Classifier did not return a JSON object.")
+                by_id = {
+                    str(item.get("id")): str(item.get("competency"))
+                    for item in parsed.get("items", [])
+                }
+                for question in batch["questions"]:
+                    question_id = str(question["id"])
+                    label = by_id.get(question_id)
+                    if label not in DIMENSIONS:
+                        raise CompetencyError(f"Classifier returned an invalid label for {question_id}: {label!r}")
+
             completion = self.client.complete(
                 "classifier",
                 batch["messages"],
                 CLASSIFY_SCHEMA,
                 pair_id=batch["pair_id"],
+                accept=accept,
                 **overrides,
             )
             if completion.dry_run or completion.parsed is None:

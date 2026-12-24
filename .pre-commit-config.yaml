@@ -1,0 +1,10 @@
+# Local hook definitions for the Phase 1 baseline freeze.
+# This file does not install anything into .git/.
+repos:
+  - repo: local
+    hooks:
+      - id: verify-baseline-freeze
+        name: verify baseline freeze
+        entry: python scripts/verify_baseline_freeze.py
+        language: system
+        pass_filenames: false

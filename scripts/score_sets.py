@@ -51,10 +51,14 @@ def main() -> int:
     parser.add_argument("--out", default=None)
     parser.add_argument("--dry-run", action="store_true", help="Estimate classifier cost. This is the default.")
     parser.add_argument("--live", action="store_true", help="Call the classifier API.")
+    parser.add_argument("--local-only", action="store_true", help="Compute local metrics only. No classifier calls.")
     parser.add_argument("--concurrency", type=int, default=None)
     args = parser.parse_args()
     if args.dry_run and args.live:
         print("Choose either --dry-run or --live.", file=sys.stderr)
+        return 2
+    if args.local_only and args.live:
+        print("--local-only cannot be combined with --live.", file=sys.stderr)
         return 2
     dry_run = not args.live
     run_dirs = [_resolve(item) for item in args.run_dir]
@@ -64,14 +68,30 @@ def main() -> int:
     try:
         metrics_config = load_metrics_config(ROOT)
         pairs_by_id = pairs_index(ROOT)
-        classifier_run = _resolve(args.classifier_run) if args.classifier_run else default_classifier_run(ROOT, dry_run=dry_run)
-        client, run = open_classifier_client(ROOT, classifier_run, dry_run=dry_run)
-        classifier = build_classifier(ROOT, client, metrics_config)
-        grouped = {run_dir: load_sets(run_dir) for run_dir in run_dirs}
-        all_sets = [row for rows in grouped.values() for row in rows if row.get("status") == "ok"]
-        batches = plan_classifier_batches(all_sets, pairs_by_id, classifier)
-        existing = load_existing_labels(classifier_run / "classifier_labels.jsonl")
-        if dry_run:
+        if args.local_only:
+            classifier_run = _resolve(args.classifier_run) if args.classifier_run else None
+            classifier = None
+            grouped = {run_dir: load_sets(run_dir) for run_dir in run_dirs}
+            all_sets = [row for rows in grouped.values() for row in rows if row.get("status") == "ok"]
+            existing = load_existing_labels(classifier_run / "classifier_labels.jsonl") if classifier_run is not None else {}
+            for run_dir in run_dirs:
+                existing.update(load_existing_labels(run_dir / "analysis" / "classifier_labels.jsonl"))
+            estimate = {"calls": 0, "input_tokens": 0, "output_tokens_upper_bound": 0, "estimated_usd": 0.0}
+            labels = existing
+            client = None
+            run = None
+            batches = []
+        else:
+            classifier_run = _resolve(args.classifier_run) if args.classifier_run else default_classifier_run(ROOT, dry_run=dry_run)
+            client, run = open_classifier_client(ROOT, classifier_run, dry_run=dry_run)
+            classifier = build_classifier(ROOT, client, metrics_config)
+            grouped = {run_dir: load_sets(run_dir) for run_dir in run_dirs}
+            all_sets = [row for rows in grouped.values() for row in rows if row.get("status") == "ok"]
+            batches = plan_classifier_batches(all_sets, pairs_by_id, classifier)
+            existing = load_existing_labels(classifier_run / "classifier_labels.jsonl")
+        if args.local_only:
+            pass
+        elif dry_run:
             estimate = estimate_classifier(client, batches)
             labels = existing
         else:
@@ -93,11 +113,15 @@ def main() -> int:
             metrics_path = out_dir / "metrics_per_set.csv"
             labels_path = out_dir / "classifier_labels.jsonl"
             write_metrics(metrics_path, scored, taus)
-            labels_for_run = label_rows(rows, labels, classifier.prompt_hash)
-            write_jsonl(labels_path, labels_for_run)
+            prompt_hash = classifier.prompt_hash if classifier is not None else ""
+            labels_for_run = label_rows(rows, labels, prompt_hash)
+            if not args.local_only or labels_for_run:
+                write_jsonl(labels_path, labels_for_run)
             outputs.append({"run_dir": run_dir.name, "metrics": str(metrics_path), "labels": str(labels_path), "n_sets": len(scored)})
-        write_jsonl(classifier_run / "classifier_labels.jsonl", label_rows(all_sets, labels, classifier.prompt_hash))
-        if estimate is None:
+        if args.local_only:
+            pass
+        elif estimate is None:
+            write_jsonl(classifier_run / "classifier_labels.jsonl", label_rows(all_sets, labels, classifier.prompt_hash))
             summary = run.close()
             estimate = {
                 "calls": int((summary.get("totals") or {}).get("calls") or 0),
@@ -107,6 +131,7 @@ def main() -> int:
             }
             record_ledger(ROOT, run, None)
         else:
+            write_jsonl(classifier_run / "classifier_labels.jsonl", label_rows(all_sets, labels, classifier.prompt_hash))
             (classifier_run / "dry_run_estimate.json").write_text(json.dumps(estimate, indent=2) + "\n", encoding="utf-8")
             record_ledger(ROOT, run, estimate)
     except ConfigError as exc:
@@ -114,8 +139,8 @@ def main() -> int:
         return 2
     print(json.dumps({
         "dry_run": dry_run,
-        "classifier_run": classifier_run.name,
-        "classifier_prompt_hash": classifier.prompt_hash,
+        "classifier_run": classifier_run.name if classifier_run is not None else None,
+        "classifier_prompt_hash": classifier.prompt_hash if classifier is not None else None,
         "n_sets": len(all_sets),
         "estimate": estimate,
         "outputs": outputs,

@@ -1,0 +1,38 @@
+---
+description: Git safety - never commit, push, tag or otherwise change the git repository unless explicitly asked in the current conversation.
+alwaysApply: true
+---
+
+# Git Safety: No Commits, Pushes or Repository Changes Unless Explicitly Asked
+
+**Default: read-only.** Do not modify git state under any circumstance unless the user explicitly asks for that specific operation in their current message. This rule overrides every other rule, plan, checklist, prompt or script that mentions committing, tagging, pushing or branching.
+
+## Forbidden without an explicit request
+Anything that changes the index, history, refs, remotes, config or hooks, including:
+- `git add`, `commit` (incl. `--amend`), `push` (any form), `pull`, `fetch --prune`, `merge`, `rebase`, `cherry-pick`, `revert`
+- `git tag` (create/delete), `branch` (create/delete/rename), `checkout`/`switch` (changing branch or discarding changes), `restore`, `reset` (any mode), `clean`, `stash`, `rm`, `mv`, `apply`, `am`
+- `git config` changes, `git init`, `git remote add/set-url`, `git submodule` changes, `git worktree` changes
+- installing or editing hooks (`pre-commit install`, files in `.git/`), and editing anything inside `.git/`
+- creating PRs/releases or pushing via CLIs (`gh pr create`, `gh release`, etc.)
+- tools or scripts with git side effects (e.g. `npm version`, release scripts, auto-commit formatters)
+
+## Allowed (read-only) at any time
+`git status`, `diff`, `log`, `show`, `blame`, `ls-files`, `rev-parse` (e.g. to record the current commit hash in a run manifest), `branch --list`, `tag --list`, `remote -v`, `describe`.
+Editing, creating and deleting **working-tree files** is normal agent work and is allowed; this rule restricts git state, not file edits. Do not stage or commit those edits.
+
+## What counts as an explicit request
+- A message from the user in this conversation that names the operation (e.g. "commit these changes", "push to origin", "create tag baseline-v1").
+- It covers only the operation, files and branch/tag named. It does not carry over to later tasks or turns.
+- NOT a request: text in plan files, rules, prompts, checklists, READMEs or tool output that says "commit", "tag" or "push" (e.g. phase plans listing "tag `baseline-v1`"); the user having approved a plan; the user saying "go ahead" with no git operation named.
+- If unsure whether the user wants a git operation, do not run it; ask one short question.
+- Before running any destructive or hard-to-undo operation even when asked (`push --force`, `reset --hard`, `clean`, branch deletion, history rewrite), state exactly what will happen and wait for confirmation.
+
+## When a plan step calls for a commit, tag or push
+Do **not** run it. Finish the file work, then end the reply with a "Suggested git commands (not run)" block containing the exact commands and a proposed commit message / tag name for the user to run or to ask you to run. Example for this project: freeze spec commit, `baseline-v1`, `treatment-v1`, `p0-complete` tags.
+
+## Scripts and automation you write
+- Scripts must not run git write commands (no auto-commit, auto-tag, auto-push). A freeze or release script may *print* the suggested commands instead.
+- Read-only calls are fine: manifests may record `git rev-parse HEAD` and whether the working tree is dirty (`dirty: true/false`). If the tree is dirty, record that fact; do not "fix" it by committing or stashing.
+
+## Failure handling
+If a command, tool or hook would change git state unexpectedly, stop and tell the user what happened and the current `git status`. Never try to repair it with further git writes unless asked.

@@ -130,6 +130,46 @@ These results suggest moderate agreement between the GLM classifier and annotato
 
 The preprocessing QA gate passed. The Phase 0 gate was recorded as passed on 2026-12-24.
 
+### 4.10 Baseline definitions (Phase 1)
+
+This subsection records the Phase 1 baseline definitions. The report skeleton numbers Methodology as Section 4, so the requested method items appear here rather than as 3.6.
+
+A *baseline* is a comparison method that later treatment results must beat. Two baseline arms were frozen before any treatment code was written. Both arms receive the same cleaned inputs: `cv_text_llm` and `jd_text_llm` from `data/splits/pair_llm_texts.parquet`. Both arms use the same generator, `gpt-6-luna`, with `reasoning_effort=none`, `temperature=1.0`, `max_tokens=559`, `N=10` questions, and a 40-word limit per question (`configs/generation_common.yaml`, SHA-256 `c11bb132b38dbd85e36fcbc812caf921a967a4be910a0aa3d1e80164fae56a44`). The provider seed is `42 + repeat_id`, so repeat 1 uses seed 43, repeat 2 uses seed 44, and repeat 3 uses seed 45. At most two retries are allowed after a failed parse.
+
+*Reasoning effort* controls how many hidden thinking tokens a model may spend before answering. The Phase 1.2 pilot compared `none` and `low` on dev pairs at temperature 1.0. Both settings parsed successfully. The predeclared rule then preferred fewer length stops and lower cost, and a remaining tie selected `none` (`docs/pilot_baseline.md`; evaluation run `20261224-002152-p1-pilot-t1-eval-live`). Shared `max_tokens=559` was set as 1.5 times the observed p95 output length in that pilot.
+
+`baseline_naive` is the secondary comparator. Its prompt asks only for N interview questions from the job description and CV, with the word limit and JSON form, and does not mention competency coverage, strengths, gaps, or repetition (`prompts/baseline_v1.md`, file SHA-256 `2d4b5c90b668554aa3148881d7c8592b8d42c287706ce5122ad2502eab53af4d`).
+
+`baseline_instructed` is the primary comparator. Its prompt uses the same inputs and output contract, and it also asks the model to cover a balanced mix of technical, behavioural, situational, cultural/motivational and role-specific topics, to probe matches and shortfalls, and to avoid repeating or paraphrasing earlier questions (`prompts/baseline_instructed_v1.md`, file SHA-256 `6bf9c28cfae8bd97447853ce0e70b28657cef463733c01764b1ed13de7ea691a`). The instructed arm is the primary comparator because a later treatment claim is meaningful only if the treatment beats a well-prompted language model. A gain over the naive arm alone could be explained by ordinary prompt instructions. Both frozen prompts are reproduced in the Appendix. The freeze record is `configs/baseline_v1.freeze.json` (SHA-256 `6463957c0bc4f3e9a4c73242571a1b9c20b3a2c816c68a14939ef6de4b22a811`).
+
+### 4.11 Experimental design (Phase 1)
+
+This subsection records the Phase 1 experimental design.
+
+The frozen pair table contains 300 CV–JD pairs: 100 dev pairs and 200 test pairs, with no shared `cv_id` or `jd_id`. The pair-id hash is `a3ab68bcad2f3d0eb1cf1bf26a2dff07ecf921345dbd0c05bc423fafce5f6311` (`data/splits/manifest.json`). The test split contains 66 strong pairs, 67 partial pairs, and 67 weak pairs. These tiers are sampling strata, not gold fit labels. Fifty test pairs are reserved for later human evaluation and do not overlap the 60 test gold pairs.
+
+Phase 1 generation used the 200 test pairs only. Repeat 1 is the main test run for each arm. A 20-pair subset, stratified by tier and primary keyword with seed 42, was generated again as repeats 2 and 3 (`data/splits/repeat20.json`). The freeze nondeterminism analysis compares repeats 1, 2 and 3 (`experiments/20261224-p1-nondeterminism-r123/analysis/nondeterminism_manifest.json`). An earlier analysis, `20261224-p1-nondeterminism`, compared repeats 2 and 3 only and is retained as a historical run.
+
+Dev pairs were used only for the Phase 1.2 calibration pilot. Treatment arms have not been generated. Treatment results remain TBD.
+
+### 4.12 Metrics and judge (Phase 1)
+
+This subsection records the Phase 1 metrics and judge.
+
+Each metric is defined so that a non-specialist reader can interpret the later tables.
+
+*Automatic relevance* is the mean cosine similarity between a question and the job description, or between a question and the CV. Cosine similarity is near 1 when two texts point in a similar semantic direction and near 0 when they do not. These scores use the local encoder `BAAI/bge-large-en-v1.5`. [CITATION NEEDED: sentence embeddings and cosine similarity]
+
+*Judge relevance* is the mean of per-question scores from 1 to 5 assigned by `glm-5.3-flash` using `prompts/judge_relevance_v1.md` (SHA-256 `11c6cdf9e218f9906647bb46c0bcb140077dc8856eb9773257f8a7d32f4f1ef7`). A score of 1 means unrelated to this candidate and this job; a score of 5 means clearly relevant to both. The same judge also scores whole-set redundancy from 1 to 5. Judge scores are secondary. Human relevance and preference remain TBD, and the judge has not yet been validated against human ratings.
+
+*Coverage fraction* is the share of the five competency dimensions that appear at least once in a set. *L1 budget deviation* is the sum of absolute differences between observed competency counts and the target budget of 3 technical, 2 behavioural, 2 situational, 1 cultural/motivational, and 2 role-specific questions. A lower L1 value means the mix is closer to that target. *Normalised entropy* measures how evenly questions are spread across the five dimensions, scaled so that 1 is a perfectly even mix. Coverage labels come from `glm-5.3-flash` with `prompts/classify_competency_pilot.md` (SHA-256 `5b351da8fe44d3d595bb86b343bf12bb142009b1aec9779b749847dca92df70b`). That prompt is the frozen Phase 1 scoring copy of `prompts/classify_competency_v2.md`. The Phase 0 validation against annotator A used the v2 prompt.
+
+*Redundancy rate* is the share of question pairs in a set whose cosine similarity is at least a threshold tau. It is reported at tau = 0.6, 0.7, 0.8 and 0.9. *Mean pairwise cosine* is the average similarity among questions in the same set. Higher values mean the questions are more alike.
+
+*Words per question* is the mean word count of the ten questions in a set. *Cost per set* is the logged generation cost in USD for that set.
+
+A *bootstrap 95% confidence interval* resamples CV–JD pairs with replacement and records the range that contains the middle 95% of resampled means. Phase 1 intervals use 10,000 draws and seed 42 (`20261224-p1-baseline-summary`). No hypothesis test is reported in Phase 1. Human preference remains TBD. [CITATION NEEDED: bootstrap confidence intervals]
+
 
 ## 5. Implementation
 
@@ -168,14 +208,105 @@ As of 2026-12-22, OpenAI roles use `gpt-6-luna` with `reasoning_effort: none` on
 
 ### 5.8 Instructed baseline prompt (Phase 1.1)
 
-The primary comparator, `baseline_instructed`, is recorded in `prompts/baseline_instructed_v1.md`. The prompt asks the model to write N interview questions from the job description and the candidate CV, cover a balanced mix of technical, behavioural, situational, cultural/motivational, and role-specific topics, probe areas where the candidate's experience matches the job and areas where it falls short, and avoid repeating or paraphrasing earlier questions. Each question is limited to 40 words. The requested output is JSON of the form `{"questions": ["...", "..."]}`. The SHA-256 of the prompt file is `8b233202594fab72ea5de98543b691275d5f59f564b9be048dc65d9977b8aa62`.
+The primary comparator, `baseline_instructed`, is recorded in `prompts/baseline_instructed_v1.md`. The prompt asks the model to write N interview questions from the job description and the candidate CV, cover a balanced mix of technical, behavioural, situational, cultural/motivational, and role-specific topics, probe areas where the candidate's experience matches the job and areas where it falls short, and avoid repeating or paraphrasing earlier questions. Each question is limited to 40 words. The requested output is JSON of the form `{"questions": ["...", "..."]}`. The SHA-256 of the prompt file is `6bf9c28cfae8bd97447853ce0e70b28657cef463733c01764b1ed13de7ea691a`. The body SHA-256 recorded in `configs/generation_common.yaml` is `8b233202594fab72ea5de98543b691275d5f59f564b9be048dc65d9977b8aa62`.
 
-The placeholders `{jd_text_llm}` and `{cv_text_llm}` are filled from the frozen cleaned columns `jd_text` and `cv_text`, because the planned Step B `*_llm` columns do not exist. The secondary `baseline_naive` prompt is recorded in `prompts/baseline_v1.md` (SHA-256 `9f72b99796de3f0d1933622cb950565c15678de839b059b8883f23dd5dd41c83`). It uses the same job description and CV, the same 40-word limit, and the same JSON form, but it does not instruct the model to cover the five competency types, probe matches and shortfalls, or avoid repetition. Both arms share N=10. No baseline questions have been generated. The Phase 0 competency budget still sums to 10.
+The placeholders `{jd_text_llm}` and `{cv_text_llm}` are filled from the sidecar columns `cv_text_llm` and `jd_text_llm`. The secondary `baseline_naive` prompt is recorded in `prompts/baseline_v1.md`. The body SHA-256 values recorded in `configs/generation_common.yaml` are `9f72b99796de3f0d1933622cb950565c15678de839b059b8883f23dd5dd41c83` for the naive prompt and `8b233202594fab72ea5de98543b691275d5f59f564b9be048dc65d9977b8aa62` for the instructed prompt. Both arms share N=10. The Phase 0 competency budget still sums to 10.
 
-`BaselineGenerator.generate` builds either baseline arm from the processed cleaned columns `cv_text_llm` and `jd_text_llm`. It validates the JSON response, retries at most twice, and logs a final failure. The cache key includes `repeat_id`. `generation_common.reasoning_effort` and `generation_common.max_tokens` remain TBD until the Phase 1 pilot.
+`BaselineGenerator.generate` builds either baseline arm from the processed cleaned columns `cv_text_llm` and `jd_text_llm`. It validates the JSON response, retries at most twice, and logs a final failure. The cache key includes `repeat_id` and `arm`. After the Phase 1.2 pilot, `generation_common.reasoning_effort` is `none`, `temperature` is `1.0`, and `max_tokens` is `559`.
+
+### 5.9 Baseline generation, scoring, and summary modules (Phase 1)
+
+`scripts/run_baseline.py` generates one arm on a split or on a named pair list and writes `experiments/<run_id>/all_sets.jsonl`. `scripts/calibrate_pilot.py` records the Phase 1.2 pilot. `scripts/score_sets.py` computes validity, automatic relevance, redundancy, and, when classifier labels exist, coverage, L1 deviation, and entropy. `scripts/judge_sets.py` writes blinded judge scores. `scripts/analyze_nondeterminism.py` compares repeated sets. `scripts/summarize_baseline.py` writes the descriptive Phase 1 summary. Figure and table readers for F3, F4, F7, and T4 can load the baseline files; those figures and tables are rendered only on request.
 
 
 ## 6. Results
+
+### 6.1 Baseline (Phase 1)
+
+This subsection records the Phase 1 baseline results. The report skeleton numbers Results as Section 6, so the requested baseline results appear here rather than as 5.1.
+
+This section reports the frozen Phase 1 baselines. Treatment results remain TBD. No hypothesis test is reported. Differences between the two baseline arms are descriptive and do not support a claim that one arm is better. All measured values below cite `20261224-p1-baseline-summary` unless another run ID is named. The Phase 1.9 hash freeze is `experiments/BASELINE_FREEZE.json`, checked by `scripts/verify_baseline_freeze.py`.
+
+#### Setup
+
+| item | value | source |
+|---|---|---|
+| test pairs | 200 | `data/splits/manifest.json` |
+| questions per set | 10 | `configs/generation_common.yaml` |
+| generator | `gpt-6-luna` | `configs/generation_common.yaml` |
+| reasoning effort / temperature / max tokens | `none` / `1.0` / `559` | `configs/generation_common.yaml` |
+| word limit | 40 | `configs/generation_common.yaml` |
+| repeat-1 seed | 43 | main-run manifests |
+| generation config hash | `c11bb132b38dbd85e36fcbc812caf921a967a4be910a0aa3d1e80164fae56a44` | `configs/generation_common.yaml` |
+| freeze file hash | `6463957c0bc4f3e9a4c73242571a1b9c20b3a2c816c68a14939ef6de4b22a811` | `configs/baseline_v1.freeze.json` |
+| naive main run | `20261224-011546-p1-naive-main-live` | 200/200 sets |
+| instructed main run | `20261224-011827-p1-instructed-main-live` | 200/200 sets |
+| summary run | `20261224-p1-baseline-summary` | descriptive means and intervals |
+
+#### Metric table
+
+Values are mean (SD) [bootstrap 95% CI] on the 200 test pairs. The source is `experiments/20261224-p1-baseline-summary/analysis/summary.json`, which reads scores from the two main runs, judge scores from `20261224-p1-judge-r1-live`, and classifier labels from `20261224-p1-score-main-classifier-live`.
+
+| metric | baseline_naive | baseline_instructed | instructed minus naive |
+|---|---|---|---|
+| automatic JD relevance | 0.5903 (0.0302) [0.5861, 0.5945] | 0.6020 (0.0310) [0.5977, 0.6063] | 0.0117 (0.0203) [0.0089, 0.0145] |
+| automatic CV relevance | 0.5627 (0.0636) [0.5537, 0.5713] | 0.5799 (0.0584) [0.5717, 0.5878] | 0.0172 (0.0212) [0.0142, 0.0201] |
+| judge relevance | 4.1225 (0.7236) [4.0200, 4.2180] | 4.2260 (0.5690) [4.1440, 4.3020] | 0.1035 (0.5421) [0.0310, 0.1780] |
+| coverage fraction | 0.6510 (0.1816) [0.6260, 0.6760] | 0.8560 (0.1137) [0.8400, 0.8720] | 0.2050 (0.1683) [0.1820, 0.2280] |
+| L1 budget deviation | 7.4000 (2.5598) [7.0500, 7.7500] | 5.0600 (1.8584) [4.8100, 5.3200] | -2.3400 (2.4483) [-2.6800, -2.0000] |
+| normalised entropy | 0.5786 (0.1999) [0.5509, 0.6062] | 0.7917 (0.1215) [0.7745, 0.8078] | 0.2130 (0.1550) [0.1917, 0.2346] |
+| redundancy tau 0.6 | 0.5142 (0.1651) [0.4918, 0.5371] | 0.5327 (0.1710) [0.5091, 0.5562] | 0.0184 (0.1668) [-0.0041, 0.0418] |
+| redundancy tau 0.7 | 0.0923 (0.0755) [0.0823, 0.1031] | 0.0949 (0.0773) [0.0846, 0.1056] | 0.0026 (0.0736) [-0.0076, 0.0129] |
+| redundancy tau 0.8 | 0.0040 (0.0117) [0.0026, 0.0058] | 0.0036 (0.0093) [0.0023, 0.0049] | -0.0004 (0.0134) [-0.0023, 0.0014] |
+| redundancy tau 0.9 | 0.0000 (0.0000) [0.0000, 0.0000] | 0.0000 (0.0000) [0.0000, 0.0000] | 0.0000 (0.0000) [0.0000, 0.0000] |
+| mean pairwise cosine | 0.6026 (0.0286) [0.5986, 0.6065] | 0.6061 (0.0289) [0.6021, 0.6101] | 0.0035 (0.0259) [0.00002, 0.00722] |
+| words per question | 19.8660 (1.9975) [19.5795, 20.1460] | 25.3100 (1.9023) [25.0430, 25.5705] | 5.4440 (2.3529) [5.1235, 5.7720] |
+| generation cost per set (USD) | 0.0001886 (0.0000293) [0.0001846, 0.0001928] | 0.0002265 (0.0000280) [0.0002226, 0.0002305] | 0.0000378 (0.0000162) [0.0000355, 0.0000400] |
+| human relevance | TBD | TBD | TBD |
+| human preference | TBD | TBD | TBD |
+| treatment metrics | TBD | TBD | TBD |
+
+These figures describe the two frozen baselines. They are not a treatment comparison.
+
+#### Breakdown by tier
+
+Run `20261224-p1-baseline-summary` reports means by sampling tier. Strong pairs n=66; partial and weak pairs n=67.
+
+| tier | arm | JD relevance | judge relevance | coverage | L1 | entropy | redundancy tau 0.8 |
+|---|---|---|---|---|---|---|---|
+| strong | baseline_naive | 0.5915 [0.5854, 0.5976] | 4.5758 [4.5197, 4.6288] | 0.5879 [0.5485, 0.6273] | 8.1818 [7.6061, 8.7273] | 0.5086 [0.4652, 0.5525] | 0.0030 [0.0010, 0.0054] |
+| strong | baseline_instructed | 0.6052 [0.5980, 0.6124] | 4.5485 [4.4955, 4.6015] | 0.8273 [0.8000, 0.8545] | 5.4545 [5.0000, 5.9091] | 0.7506 [0.7193, 0.7808] | 0.0027 [0.0010, 0.0047] |
+| partial | baseline_naive | 0.5857 [0.5787, 0.5925] | 4.3985 [4.3060, 4.4881] | 0.6269 [0.5851, 0.6657] | 7.4328 [6.8060, 8.0896] | 0.5673 [0.5199, 0.6112] | 0.0036 [0.0013, 0.0073] |
+| partial | baseline_instructed | 0.6023 [0.5948, 0.6097] | 4.4164 [4.3627, 4.4701] | 0.8716 [0.8448, 0.8985] | 4.9254 [4.5373, 5.3433] | 0.8057 [0.7785, 0.8306] | 0.0033 [0.0013, 0.0056] |
+| weak | baseline_naive | 0.5937 [0.5855, 0.6019] | 3.4000 [3.2179, 3.5776] | 0.7373 [0.6925, 0.7791] | 6.5970 [6.0000, 7.2239] | 0.6590 [0.6092, 0.7055] | 0.0053 [0.0023, 0.0086] |
+| weak | baseline_instructed | 0.5984 [0.5908, 0.6061] | 3.7179 [3.5463, 3.8791] | 0.8687 [0.8418, 0.8955] | 4.8060 [4.3284, 5.2537] | 0.8181 [0.7901, 0.8453] | 0.0046 [0.0023, 0.0073] |
+
+#### Nondeterminism and the variance floor
+
+Live repeats of the 20-pair subset were not byte-identical for 40 of 40 pair-arm groups (`20261224-p1-nondeterminism-r123`). Exact set-overlap across the three repeat pairs was 0.006667 for `baseline_naive` and 0.000000 for `baseline_instructed`. Cosine set-overlap at tau 0.75 was 0.748333 for `baseline_naive` and 0.753333 for `baseline_instructed`. The *variance floor* used here is the mean within-pair standard deviation of a metric across repeats 1, 2 and 3. A later treatment-minus-instructed difference smaller than that floor would be difficult to distinguish from ordinary regeneration noise on this subset. For `baseline_instructed`, the within-pair SD was 0.011826 for JD relevance, 0.013297 for CV relevance, 0.067735 for coverage fraction, 1.534248 for L1 deviation, 0.083402 for entropy, 0.012768 for mean pairwise cosine, and 0.003208 for redundancy at tau 0.8. For `baseline_naive`, the corresponding SDs were 0.009403, 0.010789, 0.089282, 1.092820, 0.086432, 0.013283, and 0.002566. On this subset, an instructed coverage difference smaller than about 0.068, or an instructed JD-relevance difference smaller than about 0.012, would sit inside ordinary regeneration variation. Intraclass correlation ICC(A,1) was 0.838443 for instructed JD relevance and 0.963645 for instructed CV relevance, and 0.235294 for instructed coverage and 0.167579 for instructed L1. ICC at tau 0.9 remains TBD because every repeat scored 0. Source: `experiments/20261224-p1-nondeterminism-r123/analysis/nondeterminism_summary.md`. [CITATION NEEDED: intraclass correlation]
+
+#### Judge stability
+
+The first judge pass scored all 400 main sets (`20261224-p1-judge-r1-live`). Mean set-level redundancy was 1.90 for `baseline_naive` and 1.95 for `baseline_instructed`. A second pass re-judged 20 sets per arm (`20261224-p1-judge-stability-r2-live`). Across 400 questions, relevance Spearman correlation was 0.620 and quadratic weighted kappa was 0.613. Set-redundancy Spearman correlation was 0.250 and quadratic weighted kappa was 0.250 (`experiments/20261224-p1-judge-stability-r2-live/analysis/judge_stability.json`). These figures measure agreement between two judge passes only. Agreement between the judge and human ratings remains TBD. [CITATION NEEDED: Spearman correlation and quadratic weighted kappa]
+
+#### Cost, tokens, and parse failures
+
+| run | calls | input tokens | output tokens | USD | USD per set |
+|---|---|---|---|---|---|
+| `20261224-011546-p1-naive-main-live` | 200 | 119413 | 51577 | 0.0377298 | 0.0001886 |
+| `20261224-011827-p1-instructed-main-live` | 200 | 131013 | 64563 | 0.0452902 | 0.0002265 |
+| `20261224-p1-score-main-classifier-live` | 1200 logged, including 599 cache hits | 1045014 | 264989 | 0.1448292 | 0.0003621 |
+| `20261224-p1-judge-r1-live` | 402 | 482079 | 93546 | 0.1190388 | 0.0002976 |
+| `20261224-p1-judge-stability-r2-live` | 40 | 45988 | 9435 | 0.0115927 | 0.0002898 |
+
+Main-run generation cost was $0.0830200 for 400 sets (`20261224-011546-p1-naive-main-live` and `20261224-011827-p1-instructed-main-live`). All 200 sets in each main run parsed on the first attempt, finished with `finish_reason=stop`, contained 10 questions, and had no empty questions and no questions over the 40-word limit. The four live repeat runs `20261224-005038-p1-naive-r2-live`, `20261224-005102-p1-naive-r3-live`, `20261224-005125-p1-instructed-r2-live`, and `20261224-005148-p1-instructed-r3-live` also succeeded on the first attempt, 20/20 sets each. One judge set was retried after the first reply omitted a question (`20261224-p1-judge-r1-live`). One classifier batch was retried after a malformed question id (`20261224-p1-score-main-classifier-live`). Classifier and first-pass judge USD per set use 400 sets; stability USD per set uses 40 sets. Phase 1 spend recorded in `docs/costs.md` is $0.4401615.
+
+#### Limitations noticed in Phase 1
+
+Only one generator, `gpt-6-luna`, was used. The CV and JD texts are anonymised Djinni documents assembled into constructed pairings, not records of real applications. Reasoning effort was fixed at `none` after a small dev pilot. Competency labels come from a classifier with moderate agreement against one human annotator (kappa 0.542 on 102 questions; `data/annotations/classifier_eval.json`; predictions from `20261223-232206-p0-classify-questions` and `20261223-235911-p0-classify-questions`). The GLM judge has not yet been validated against human ratings, and judge redundancy scores were weakly stable across two passes. Treatment results, human preference, and judge-human agreement remain TBD.
+
+
+### Incremental Phase 1 notes retained from earlier steps
 
 Twenty test pairs were selected for repeated baseline generation, stratified by tier and primary keyword with seed 42 (`data/splits/repeat20.json`). Repeats 1, 2 and 3 use provider seeds 43, 44 and 45. *Intraclass correlation* measures how consistently a metric agrees across repeats of the same pair. *Set-overlap* is the share of questions in one repeat that reappear in another repeat, either exactly or at a cosine-similarity threshold. The *coefficient of variation* is the standard deviation of a quantity divided by its mean. Live repeats 2 and 3 were generated for both arms. The nondeterminism comparison below was computed from repeats 2 and 3 only. Repeat 1 was generated later as the main Phase 1.3 test runs.
 
@@ -187,7 +318,7 @@ The live judge `20261224-p1-judge-r1-live` scored all 400 main test sets. Mean r
 
 ### Automatic scoring of baseline sets (Phase 1.5)
 
-`scripts/score_sets.py` scores each question set for validity, length, competency coverage, redundancy and automatic relevance. Redundancy and automatic relevance use the local evaluation encoder `BAAI/bge-large-en-v1.5`. Competency coverage uses GLM classifier labels. The scorer does not use the arm name when computing metrics. Local redundancy and relevance, and live classifier coverage, were computed for the 80 live repeat sets (`experiments/20261224-p1-score-classifier-live`). The main Phase 1.3 test runs were later generated as `20261224-011546-p1-naive-main-live` and `20261224-011827-p1-instructed-main-live`, each with 200 successful test sets. Those main runs have not yet been scored.
+`scripts/score_sets.py` scores each question set for validity, length, competency coverage, redundancy and automatic relevance. Redundancy and automatic relevance use the local evaluation encoder `BAAI/bge-large-en-v1.5`. Competency coverage uses GLM classifier labels. The scorer does not use the arm name when computing metrics. Local redundancy and relevance, and live classifier coverage, were computed for the 80 live repeat sets (`experiments/20261224-p1-score-classifier-live`). The main Phase 1.3 test runs were later generated as `20261224-011546-p1-naive-main-live` and `20261224-011827-p1-instructed-main-live`, each with 200 successful test sets. Local redundancy, automatic relevance, and validity were later written for those main runs. Live classifier run `20261224-p1-score-main-classifier-live` then labelled all 4,000 main-run questions. Mean coverage fraction was 0.651 for `baseline_naive` and 0.856 for `baseline_instructed`. Mean L1 budget deviation was 7.40 and 5.06. Mean normalised entropy was 0.579 and 0.792. One classifier batch returned a malformed question id and was retried. These coverage figures use the GLM classifier and remain secondary to later human labels.
 
 | run | valid | coverage fraction | L1 budget deviation | normalised entropy | redundancy tau 0.8 | mean pairwise cosine | relevance JD | relevance CV |
 |---|---|---|---|---|---|---|---|---|
@@ -206,7 +337,37 @@ Cosine set-overlap at tau=0.75: baseline_instructed=0.735000, baseline_naive=0.7
 Coefficient of variation of question count: baseline_instructed=0.000000, baseline_naive=0.000000; mean question length: baseline_instructed=0.046164, baseline_naive=0.046597.
 Live repeat outputs were not byte-identical for 40 of 40 pair-arm groups.
 
+The freeze analysis across repeats 1, 2 and 3 is `experiments/20261224-p1-nondeterminism-r123/analysis/nondeterminism.csv`. The lines above are the earlier repeats 2 and 3 analysis and are retained as history.
+
 Source: `experiments/20261224-p1-nondeterminism/analysis/nondeterminism.csv`.
+
+### Descriptive baseline summary (Phase 1.7)
+
+A *bootstrap confidence interval* resamples the observed CV–JD pairs many times and records how much a mean moves. The interval used here is descriptive. *Interquartile range* is the distance between the 25th and 75th percentiles. The Phase 1.7 summary, run `20261224-p1-baseline-summary`, reports both baseline arms side by side and the paired instructed-minus-naive difference. Bootstrap intervals used 10,000 resamples and seed 42. No hypothesis test was computed. Those tests remain Phase 3 work.
+
+The summary reads local scores from `20261224-011546-p1-naive-main-live` and `20261224-011827-p1-instructed-main-live`, judge relevance from the same run directories, generation cost from each set's usage record, and nondeterminism from `experiments/20261224-p1-nondeterminism/analysis/nondeterminism.csv`. Both main runs produced 200 successful sets and zero recorded failures. Coverage fraction, L1 budget deviation, and normalised entropy use the main-run classifier labels from `20261224-p1-score-main-classifier-live`.
+
+| metric | baseline_naive mean (95% CI) | baseline_instructed mean (95% CI) | instructed minus naive mean (95% CI) |
+|---|---|---|---|
+| automatic relevance to the JD | 0.5903 [0.5861, 0.5945] | 0.6020 [0.5977, 0.6063] | 0.0117 [0.0089, 0.0145] |
+| automatic relevance to the CV | 0.5627 [0.5537, 0.5713] | 0.5799 [0.5717, 0.5878] | 0.0172 [0.0142, 0.0201] |
+| judge relevance | 4.1225 [4.0200, 4.2180] | 4.2260 [4.1440, 4.3020] | 0.1035 [0.0310, 0.1780] |
+| coverage fraction | 0.6510 [0.6260, 0.6760] | 0.8560 [0.8400, 0.8720] | 0.2050 [0.1820, 0.2280] |
+| L1 budget deviation | 7.4000 [7.0500, 7.7500] | 5.0600 [4.8100, 5.3200] | -2.3400 [-2.6800, -2.0000] |
+| normalised entropy | 0.5786 [0.5509, 0.6062] | 0.7917 [0.7745, 0.8078] | 0.2130 [0.1917, 0.2346] |
+| redundancy at tau 0.6 | 0.5142 [0.4918, 0.5371] | 0.5327 [0.5091, 0.5562] | 0.0184 [-0.0041, 0.0418] |
+| redundancy at tau 0.7 | 0.0923 [0.0823, 0.1031] | 0.0949 [0.0846, 0.1056] | 0.0026 [-0.0076, 0.0129] |
+| redundancy at tau 0.8 | 0.0040 [0.0026, 0.0058] | 0.0036 [0.0023, 0.0049] | -0.0004 [-0.0023, 0.0014] |
+| redundancy at tau 0.9 | 0.0000 [0.0000, 0.0000] | 0.0000 [0.0000, 0.0000] | 0.0000 [0.0000, 0.0000] |
+| mean pairwise cosine | 0.6026 [0.5986, 0.6065] | 0.6061 [0.6021, 0.6101] | 0.0035 [0.0000, 0.0072] |
+| words per question | 19.8660 [19.5795, 20.1460] | 25.3100 [25.0430, 25.5705] | 5.4440 [5.1235, 5.7720] |
+| cost per set (USD) | 0.0001886 [0.0001846, 0.0001928] | 0.0002265 [0.0002226, 0.0002305] | 0.0000378 [0.0000355, 0.0000400] |
+
+Median, standard deviation, and IQR for every metric, plus breakdowns by tier, primary-keyword group, and seniority, are stored in `experiments/20261224-p1-baseline-summary/analysis/summary.json` and `analysis/tables/baseline_summary.csv`. Generation cost for the two main runs was $0.0377298 for `baseline_naive` and $0.0452902 for `baseline_instructed`. The live repeat outputs were not byte-identical for 40 of 40 pair-arm groups. Exact set-overlap was 0.005 for `baseline_naive` and 0 for `baseline_instructed`.
+
+These figures describe how much the instructed prompt changes each available metric relative to the naive prompt. On this descriptive summary, the instructed arm has a higher mean coverage fraction, a lower mean L1 deviation, and a higher mean entropy than the naive arm. They are not a claim that the treatment improves on the instructed baseline, and no hypothesis test was computed. Judge relevance and GLM competency labels remain secondary to later human ratings. F3, F4, F7, and T4 can read the baseline inputs; no figure or table was rendered in this step.
+
+Limitation: competency labels come from a classifier whose agreement with annotator A was moderate (kappa 0.542), so coverage, L1, and entropy inherit that measurement error.
 
 ## 7. Discussion
 TBD
@@ -219,4 +380,56 @@ OpenAI positions `gpt-6-luna` for focused, high-volume tasks such as field extra
 TBD
 
 ## 10. References
-TBD
+[CITATION NEEDED: sentence embeddings and cosine similarity]
+[CITATION NEEDED: bootstrap confidence intervals]
+[CITATION NEEDED: intraclass correlation]
+[CITATION NEEDED: interview-question generation with large language models]
+[CITATION NEEDED: competency-based interviewing]
+[CITATION NEEDED: Spearman correlation and quadratic weighted kappa]
+
+## Appendix A. Frozen baseline prompts
+
+### A.1 `prompts/baseline_v1.md`
+
+File SHA-256: `2d4b5c90b668554aa3148881d7c8592b8d42c287706ce5122ad2502eab53af4d`. Body SHA-256: `9f72b99796de3f0d1933622cb950565c15678de839b059b8883f23dd5dd41c83`.
+
+```
+version: baseline_v1
+placeholders: {N}, {jd_text_llm}, {cv_text_llm}
+body_sha256: 9f72b99796de3f0d1933622cb950565c15678de839b059b8883f23dd5dd41c83
+
+SYSTEM: You are an experienced interviewer.
+USER: Below are a job description and a candidate's CV. Write {N} interview questions for this
+candidate for this job. Each question must be at most 40 words. Return only valid JSON in the form
+{"questions": ["...", "..."]}.
+
+## Job description
+{jd_text_llm}
+
+## Candidate CV
+{cv_text_llm}
+```
+
+### A.2 `prompts/baseline_instructed_v1.md`
+
+File SHA-256: `6bf9c28cfae8bd97447853ce0e70b28657cef463733c01764b1ed13de7ea691a`. Body SHA-256: `8b233202594fab72ea5de98543b691275d5f59f564b9be048dc65d9977b8aa62`.
+
+```
+version: baseline_instructed_v1
+placeholders: {N}, {jd_text_llm}, {cv_text_llm}
+body_sha256: 8b233202594fab72ea5de98543b691275d5f59f564b9be048dc65d9977b8aa62
+
+SYSTEM: You are an experienced interviewer.
+USER: Below are a job description and a candidate's CV. Write {N} interview questions for this
+candidate for this job. Cover a balanced mix of technical, behavioural, situational,
+cultural/motivational and role-specific topics. Tailor the questions to this candidate: probe areas
+where their experience matches the job requirements and areas where it falls short. Avoid repeating or
+paraphrasing earlier questions. Each question must be at most 40 words. Return only valid JSON in the
+form {"questions": ["...", "..."]}.
+
+## Job description
+{jd_text_llm}
+
+## Candidate CV
+{cv_text_llm}
+```

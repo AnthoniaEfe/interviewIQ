@@ -54,6 +54,8 @@ Paid calls began on 2026-12-23. Dry-run rows are estimates and do not change cum
 | 2026-12-24 | 20261224-p1-judge-stability-r2-dry | p1 | judge | judge | 40 (estimate) | 45537 (estimate) | 31280 upper bound | 0.02247055 estimate / 0 actual | 0.1781609 | 10 | 9.8352991 |
 | 2026-12-24 | 20261224-p1-judge-r1-live | p1 | judge | judge | 402 | 482079 | 93546 | 0.11903877 | 0.2971996 | 10 | 9.7162604 |
 | 2026-12-24 | 20261224-p1-judge-stability-r2-live | p1 | judge | judge | 40 | 45988 | 9435 | 0.01159266 | 0.3087923 | 10 | 9.7046677 |
+| 2026-12-24 | 20261224-p1-score-main-classifier-dry | p1 | classifier | classifier | 600 (estimate) | 516530 (estimate) | 486000 upper bound | 0.32047950 estimate / 0 actual | 0.3087923 | 10 | 9.7046677 |
+| 2026-12-24 | 20261224-p1-score-main-classifier-live | p1 | classifier | classifier | 1200 | 1045014 | 264989 | 0.14482923 | 0.4536215 | 10 | 9.5598385 |
 
 Notes:
 - `20261223-001351-p0-pilot-live` logged one failed Luna call (`max_tokens` rejected) at $0.00. Cache re-run did not start.
@@ -75,5 +77,8 @@ Notes:
 - The live Phase 1.3 main test runs are `20261224-011546-p1-naive-main-live` ($0.0377298) and `20261224-011827-p1-instructed-main-live` ($0.0452902). All 400 sets succeeded. Combined logged cost $0.0830200.
 - `20261224-p1-judge-r1-dry` estimated 400 judge calls for the two main test runs. Upper-bound $0.227681. `20261224-p1-judge-stability-r2-dry` estimated 40 stability calls. Upper-bound $0.022471. Actual cost $0. Live judging was not started.
 - `20261224-p1-judge-r1-live` judged 400 main test sets. One set was retried after the judge omitted a question. Logged cost $0.1190388. `20261224-p1-judge-stability-r2-live` re-judged 40 sets. Logged cost $0.0115927.
-- Cumulative project cost is $0.3087923. Phase 0 remaining budget is $4.98654 of $5. Phase 1 spend is $0.2953323 of $10.
+- `20261224-p1-score-main-classifier-dry` estimated 600 batched classifier calls for the 400 main test sets. Upper-bound $0.3204795. Actual cost $0.
+- `20261224-p1-score-main-classifier-live` classified the 400 main test sets. One batch omitted a question id and was retried after cache invalidation. The live log contains 600 paid calls and 599 later cache hits. Logged cost $0.14482923.
+- Cumulative project cost is $0.4536215. Phase 0 remaining budget is $4.98654 of $5. Phase 1 spend is $0.4401615 of $10.
+- Phase 1.9 freeze check on 2026-12-24 made no API calls. Phase 1 total remains $0.4401615 against the $10 Phase 1 budget, leaving $9.5598385.
 - Cost per completed pilot question set, counting the earlier cached generation, is $0.0075493 / 10 = $0.00075493. This is a Phase 0 draft-pilot figure, not the Phase 1 baseline cost.

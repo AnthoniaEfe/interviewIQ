@@ -91,10 +91,16 @@ flowchart LR
 | `scripts/import_annotations.py` | Validate completed packets and write long-format labels | RO1 | completed JSONL/CSV packets | `data/annotations/gap_labels.parquet` | N |
 | `scripts/compute_agreement.py` | Kappa, percent agreement, confusion matrix, and disagreement file | RO1 | `gap_labels.parquet`, double-annotated pairs | agreement JSON/CSV | N |
 | `src/qgen/evaluation/metrics.py` | Pure relevance, coverage, redundancy, and preference functions | RO2, RO3 | labels, embeddings, similarity matrices, choices | metric scalars and reports | N |
-| `src/qgen/evaluation/score_sets.py` | Arm-agnostic scoring of question sets and batched classifier labels | RO2, RO3 | question sets, CV/JD texts, classifier | `metrics_per_set.csv`, `classifier_labels.jsonl` | N |
+| `src/qgen/evaluation/score_sets.py` | Arm-agnostic scoring of question sets and batched classifier labels. A reply that omits a requested question id is rejected so the LLM wrapper can retry. | RO2, RO3 | question sets, CV/JD texts, classifier | `metrics_per_set.csv`, `classifier_labels.jsonl` | N |
 | `src/qgen/evaluation/judge_sets.py` | Blind per-set judge of relevance and set redundancy; Spearman and weighted kappa between judging passes | RO3 | question sets, CV/JD texts, judge | `judge_scores.csv` | N |
 | `scripts/judge_sets.py` | CLI for Phase 1.6 judging | RO3 | `--run-dir`, `--role judge`, `--repeat-id` | `experiments/<run_id>/analysis/judge_scores.csv` | N |
 | `scripts/score_sets.py` | CLI for Phase 1.5 scoring | RO2, RO3 | `--run-dir`, `--classifier-run`, `--out` | `experiments/<run_id>/analysis/metrics_per_set.csv` | N |
+| `src/qgen/evaluation/baseline_summary.py` | Descriptive baseline means, SD, median, IQR, and bootstrap intervals, including the instructed-minus-naive paired difference | RO3 | per-set metrics, judge scores, pair strata | summary rows | N |
+| `scripts/summarize_baseline.py` | CLI for the Phase 1.7 baseline summary | RO3 | main baseline run directories | `experiments/<run_id>/analysis/summary.json`, `analysis/tables/baseline_summary.csv` | N |
+| `analysis/figures/fig_03_competency_distribution.py` | F3 competency distribution reader | RO3 | classifier labels | figure, only on request | N |
+| `analysis/figures/fig_04_pairwise_similarity.py` | F4 pairwise-similarity reader | RO3 | `metrics_per_set.csv` | figure, only on request | N |
+| `analysis/figures/fig_07_metric_comparison.py` | F7 metric comparison reader | RO3 | `summary.json` | figure, only on request | N |
+| `analysis/tables/tbl_04_main_results.py` | T4 main-results reader | RO3 | `summary.json` | CSV and LaTeX, only on request | N |
 | `src/qgen/evaluation/nondeterminism.py` | Repeat-to-repeat mean, SD, ICC, set-overlap, coefficient of variation, and byte-identity check | RO3, RO4 | repeated question sets, metric files | `nondeterminism.csv`, five-line summary | N |
 | `src/qgen/evaluation/stats.py` | Paired t / Wilcoxon, effect sizes, bootstrap CIs, Holm, kappa | RO3, RO4 | paired scores or categorical labels | test results and intervals | N |
 | `src/qgen/evaluation/competency.py` | Five-dimension budget checks and batched GLM classifier | RO2, RO3 | `configs/competencies.yaml`, questions, `LLMClient` | competency labels and classifier scores | N |
@@ -110,6 +116,9 @@ flowchart LR
 | `scripts/analyze_nondeterminism.py` | Per-metric mean, SD and ICC across repeats; exact and cosine set-overlap; coefficient of variation of question count and length | RO3, RO4 | repeat question sets, optional metric files, `embeddings.eval_model` | `experiments/<run_id>/analysis/nondeterminism.csv`, five-line summary | N |
 | `scripts/calibrate_pilot.py` | Phase 1.2 pilot calibration on dev pairs | RO3 | `configs/pilot_baseline.yaml` | `docs/pilot_baseline.md` | N |
 | `scripts/pilot_p0.py` | Phase 0 cost-logger pilot on ≤10 dev pairs; dry-run by default | RO3 | frozen dev pairs, draft and classifier prompts | `experiments/<run_id>/` snapshot, logs, metrics | N |
+| `src/qgen/evaluation/baseline_freeze.py` | Hash and verify the Phase 1 baseline prompts, configs, split manifest, live run outputs, and metric/scorer git blobs | RO3 | freeze inputs listed in `experiments/BASELINE_FREEZE.json` | freeze file or mismatch error | N |
+| `scripts/freeze_baseline.py` | Write `experiments/BASELINE_FREEZE.json` | RO3 | prompts, configs, live p1 runs | `experiments/BASELINE_FREEZE.json` | N |
+| `scripts/verify_baseline_freeze.py` | Recompute freeze hashes and fail on any mismatch | RO3 | `experiments/BASELINE_FREEZE.json` | exit 0 or 2 | N |
 
 ## Data contracts
 
@@ -216,6 +225,8 @@ These definitions live only in `src/qgen/evaluation/metrics.py`.
 Statistics in `src/qgen/evaluation/stats.py`: paired t-test or Wilcoxon signed-rank; Cohen's d or rank-biserial r; seeded bootstrap 95% CIs with at least 10,000 draws; Holm-Bonferroni across the primary metrics.
 
 Later contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudget`, `GeneratedQuestion`, `EvaluationRecord`) remain TBD. `QuestionSet` is defined under Variants.
+
+**BaselineSummary** (`experiments/<run_id>/analysis/summary.json`): `run_id, source_runs, bootstrap_draws, bootstrap_seed, hypothesis_tests, metrics, failure_counts, cost_totals, nondeterminism, nondeterminism_source, notes`. Each `metrics` row is `scope, group, metric, comparison, n_pairs, mean, sd, median, iqr, ci_low, ci_high, n_bootstrap`. Missing metric values are stored as `null` in JSON and `TBD` in `analysis/tables/baseline_summary.csv`.
 
 ## Config reference
 
@@ -406,6 +417,16 @@ Step B caps were approved and applied on 2026-12-23.
 | `repeat_plan.seed` | `42` | Seed for choosing the repeat subset |
 | `repeat_plan.pairs_file` | `data/splits/repeat20.json` | Frozen list of 20 test pairs used for the nondeterminism repeats |
 
+### `configs/baseline_v1.freeze.json` and `configs/baseline_v1.outputs.freeze.json`
+
+| key | default | controls |
+|---|---|---|
+| `configs/baseline_v1.freeze.json` `sha256` | recorded file hashes | Spec freeze of prompts, generation settings, models, prices, and budget |
+| `configs/baseline_v1.outputs.freeze.json` `main_runs` | Phase 1.3 live run ids | Frozen main test outputs for both baseline arms |
+| `configs/baseline_v1.outputs.freeze.json` `nondeterminism_run` | `20261224-p1-nondeterminism-r123` | Frozen repeat analysis across seeds 43, 44 and 45 |
+| `configs/baseline_v1.outputs.freeze.json` `dirty` | working-tree flag | Records whether the freeze was written on a dirty tree; it does not commit |
+| `experiments/BASELINE_FREEZE.json` | written by `scripts/freeze_baseline.py` | SHA-256 of baseline prompts, configs, split manifest, and live main/repeat outputs; git blob hashes of `metrics.py` and the scorer |
+
 ### `configs/extraction.yaml`
 
 | key | default | controls |
@@ -438,6 +459,9 @@ Step B caps were approved and applied on 2026-12-23.
 | `judge.temperature` | `0.0` | Judge temperature |
 | `judge.concurrency` | `4` | Concurrent judge calls |
 | `judge.stability_pairs_per_arm` | `20` | Sets per arm re-judged in the stability pass |
+| `summary.bootstrap_draws` | `10000` | Bootstrap resamples for descriptive mean intervals |
+| `summary.bootstrap_seed` | `42` | Seed for those bootstrap resamples |
+| `summary.keyword_groups` | six named groups | Primary-keyword groups used in the baseline summary |
 
 ### `configs/competencies.yaml`
 
@@ -537,6 +561,10 @@ Treatment and generation ablation arms will be defined when the treatment pipeli
 - 2026-12-23: Classifier prompt is versioned as `prompts/classify_competency_v2.md`. Alternative: edit `classify_competency_v1.md` in place. Reason: v1 omitted the required JSON fields `items`, `id`, and `competency`, and all 10 first GLM classifications in the live pilot needed a schema retry. RO impact: classifier validation uses v2.
 - 2026-12-23: Record the user-supplied instructed baseline prompt as `prompts/baseline_instructed_v1.md` (SHA-256 `8b233202594fab72ea5de98543b691275d5f59f564b9be048dc65d9977b8aa62`). Alternative: treat the text as the naive baseline, or rewrite it. Reason: the prompt names the five competency types, asks the model to probe matches and shortfalls, and forbids repetition, which is the `baseline_instructed` comparator. The `{cv_text_llm}` and `{jd_text_llm}` placeholders are filled from the frozen `cv_text` and `jd_text` columns because Step B `*_llm` columns do not exist. N remains TBD. The naive prompt is not recorded. RO impact: the primary baseline prompt is versioned; Phase 1 generation has not started.
 - 2026-12-23: Record the user-filled values `judge.max_tokens=2048` and `embeddings.eval_model=BAAI/bge-large-en-v1.5`. Alternative: leave those keys TBD. Reason: `configs/models.yaml` now contains both values. RO impact: judge calls can be estimated; evaluation embeddings no longer have to reuse `embeddings.filter_model`.
+- 2026-12-24: Phase 1.7 baseline summaries are descriptive. They report both arms, the instructed-minus-naive paired difference, and seeded bootstrap 95% intervals that resample CV–JD pairs with at least 10,000 draws. Alternative: compute hypothesis tests now. Reason: the Phase 1.7 request reserved tests for Phase 3. Coverage fraction, L1 budget deviation, and normalised entropy stay TBD on the main test runs until classifier labels exist. RO impact: the summary can be reused by F7 and T4 without changing metric definitions.
+- 2026-12-24: Classifier batches must return a valid competency for every requested question id. Alternative: keep a schema that only checks item shape, or drop the incomplete batch. Reason: live run `20261224-p1-score-main-classifier-live` received one reply with a malformed id, which passed the JSON schema and then failed label mapping. The wrapper now retries that batch. RO impact: coverage metrics can be computed without inventing labels.
+- 2026-12-24: Freeze the Phase 1 baseline outputs after the repeats 1–3 nondeterminism analysis. Alternative: keep the earlier repeats 2–3 floor, or rewrite `configs/baseline_v1.freeze.json`. Reason: the spec freeze hashes still match, and the variance floor should use all three planned repeats. RO impact: RO3, RO4. The git tag `baseline-v1` was not created.
+- 2026-12-24: Record the Phase 1.9 freeze in `experiments/BASELINE_FREEZE.json` and verify it with `scripts/verify_baseline_freeze.py`. Alternative: keep only `configs/baseline_v1.freeze.json`. Reason: the gate needs hashes of prompts, configs, the split manifest, live main and repeat outputs, and the metric/scorer git blobs. RO impact: RO3. The git tag `baseline-v1` was not created because the working tree is dirty and a commit was not requested.
 
 ## Change log
 
@@ -572,6 +600,10 @@ Treatment and generation ablation arms will be defined when the treatment pipeli
 - 2026-12-24: Added `scripts/run_baseline.py`, `scripts/calibrate_pilot.py`, and draft pilot classifier and judge prompts.
 - 2026-12-24: Made `scripts/run_baseline.py` resumable, with a concurrency limit, rate-limit backoff, per-pair JSON, `all_sets.jsonl`, and a config snapshot. `write_baseline_freeze` refuses while generation settings are TBD.
 - 2026-12-24: Recorded the live Phase 1.2 pilot settings: generation `reasoning_effort=none`, `temperature=1.0`, `max_tokens=559`; `classifier.max_tokens=810`; `judge.max_tokens=782`.
+- 2026-12-24: Classifier scoring now retries a batch whose reply omits a requested question id.
+- 2026-12-24: Added `scripts/summarize_baseline.py` and the F3, F4, F7, and T4 readers for Phase 1.7.
 - 2026-12-24: Added `prompts/judge_relevance_v1.md` and `scripts/judge_sets.py` for Phase 1.6 judging.
 - 2026-12-24: Added `scripts/score_sets.py` and `configs/metrics.yaml` for Phase 1.5 scoring.
 - 2026-12-24: Added `data/splits/repeat20.json`, `data/splits/manifest_notes.json`, `--pairs-file` on `scripts/run_baseline.py`, and `scripts/analyze_nondeterminism.py`. Baseline cache keys now include `arm`.
+- 2026-12-24: Wrote `configs/baseline_v1.outputs.freeze.json` after nondeterminism run `20261224-p1-nondeterminism-r123`.
+- 2026-12-24: Added `scripts/freeze_baseline.py`, `scripts/verify_baseline_freeze.py`, and `experiments/BASELINE_FREEZE.json`.
