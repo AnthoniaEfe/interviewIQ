@@ -1,0 +1,8 @@
+# Phase 2.1 profile extraction. Serves: RO1.
+# extraction.max_tokens is pinned in configs/models.yaml after the live profile runs.
+# Dry-run may pass --max-tokens for an upper bound.
+prompt_cv: prompts/profile_cv_v1.md
+prompt_jd: prompts/profile_jd_v1.md
+spotcheck_n: 30
+spotcheck_seed: 42
+splits: [dev, test]

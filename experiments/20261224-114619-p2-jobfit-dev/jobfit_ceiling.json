@@ -1,0 +1,56 @@
+{
+  "n_double_rated_pairs": 300,
+  "n_double_rated_cvs": 25,
+  "raters": {
+    "primary": "llm-judge:claude-sonnet-5",
+    "second": "llm-judge:claude-opus-5-5"
+  },
+  "note": "These agreement figures are the ceiling for any later method scored against the primary JobFit labels. The labels are LLM-judge scores, not human recruiter ratings.",
+  "dimensions": {
+    "skills_match": {
+      "n": 300,
+      "spearman": 0.8939513428909212,
+      "quadratic_weighted_kappa": 0.8535041883322899,
+      "exact_agreement": 0.4033333333333333,
+      "mean_absolute_error": 0.08766666666666667,
+      "primary_mean": 0.25233333333333335,
+      "second_mean": 0.29133333333333333
+    },
+    "experience_level_match": {
+      "n": 300,
+      "spearman": 0.8475435873077232,
+      "quadratic_weighted_kappa": 0.8749751281974955,
+      "exact_agreement": 0.45,
+      "mean_absolute_error": 0.105,
+      "primary_mean": 0.3570833333333333,
+      "second_mean": 0.37958333333333333
+    },
+    "responsibilities_overlap": {
+      "n": 300,
+      "spearman": 0.8514285605540911,
+      "quadratic_weighted_kappa": 0.7694044082352788,
+      "exact_agreement": 0.30666666666666664,
+      "mean_absolute_error": 0.103375,
+      "primary_mean": 0.25233333333333335,
+      "second_mean": 0.291875
+    },
+    "soft_skills_match": {
+      "n": 300,
+      "spearman": 0.5476842735133237,
+      "quadratic_weighted_kappa": 0.3576805412747376,
+      "exact_agreement": 0.26666666666666666,
+      "mean_absolute_error": 0.17583333333333334,
+      "primary_mean": 0.47125,
+      "second_mean": 0.6245833333333334
+    },
+    "overall_fit": {
+      "n": 300,
+      "spearman": 0.8583022356923276,
+      "quadratic_weighted_kappa": 0.8161316805912824,
+      "exact_agreement": 0.36,
+      "mean_absolute_error": 0.08529166666666668,
+      "primary_mean": 0.20987500000000006,
+      "second_mean": 0.25908333333333333
+    }
+  }
+}

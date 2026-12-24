@@ -4,7 +4,7 @@
 
 ## Overview
 
-This repository implements a controlled experiment on interview-question generation. A *pipeline* is the sequence of steps that turns a CV and a job description into a scored question set. Phase 0 currently implements shared infrastructure (config loading and a single LLM wrapper), read-only download and loading of the source datasets, deterministic Djinni filtering plus anonymisation, reusable preprocessing utilities, SkillSpan conversion, JobFit-JevBench pair joining, frozen Djinni CV–JD pairs, SkillSpan extractors, blinded gap-annotation packet tooling, and the metric, statistic, and competency-classifier code used later for RO2/RO3. Later steps will add profile extraction, gap analysis, question generation, diversity filtering, and evaluation. Every paid model call must go through `LLMClient.complete` so cost and cache behaviour stay identical across arms.
+This repository implements a controlled experiment on interview-question generation. A *pipeline* is the sequence of steps that turns a CV and a job description into a scored question set. Phase 0 implements shared infrastructure (config loading and a single LLM wrapper), read-only download and loading of the source datasets, deterministic Djinni filtering plus anonymisation, reusable preprocessing utilities, SkillSpan conversion, JobFit-JevBench pair joining, frozen Djinni CV–JD pairs, SkillSpan extractors, blinded gap-annotation packet tooling, and the metric, statistic, and competency-classifier code used later for RO2/RO3. Phase 1 froze the two baseline arms. Phase 2 currently extracts CV/JD profiles and implements gap methods plus a dry-run evaluator. Question generation for the treatment, diversity filtering, and human evaluation remain later steps. Every paid model call must go through `LLMClient.complete` so cost and cache behaviour stay identical across arms.
 
 A *dry run* counts tokens and estimates USD without calling a provider. A *cache* stores a previous answer keyed by model, decoding parameters (including `top_p`, `reasoning_effort`, JSON mode, and thinking), and a hash of the prompt, so an identical request is not paid for twice.
 
@@ -26,10 +26,10 @@ flowchart LR
   PAIRS --> SPLITS[data/splits]
   SPLITS --> GAPANN[gap annotation packets]
   GAPANN --> LABELS[data/annotations/gap_labels.parquet]
-  PAIRS -.-> PROF[profiling - later]
-  CV[CV] -.-> PROF
-  JD[JD] -.-> PROF
-  PROF -.-> GAP[gap matrix - later]
+  PAIRS --> PROF[CV/JD profiles]
+  CV[CV] --> PROF
+  JD[JD] --> PROF
+  PROF -.-> GAP[gap matrix]
   GAP -.-> GEN[question generation - later]
   GEN -.-> WRAP
 ```
@@ -119,10 +119,37 @@ flowchart LR
 | `src/qgen/evaluation/baseline_freeze.py` | Hash and verify the Phase 1 baseline prompts, configs, split manifest, live run outputs, and metric/scorer git blobs. Uses the standard library only. | RO3 | freeze inputs listed in `experiments/BASELINE_FREEZE.json` | freeze file or mismatch error | N |
 | `scripts/freeze_baseline.py` | Write `experiments/BASELINE_FREEZE.json` | RO3 | prompts, configs, live p1 runs | `experiments/BASELINE_FREEZE.json` | N |
 | `scripts/verify_baseline_freeze.py` | Recompute freeze hashes and fail on any mismatch. Standard library only, so CI can run it without installing NumPy. | RO3 | `experiments/BASELINE_FREEZE.json` | exit 0 or 2 | N |
+| `src/qgen/profiling/schema.py` | Pydantic models and strict JSON schemas for CV and JD profiles | RO1 | LLM JSON or cached profile files | `CandidateProfile`, `JobProfile` | N |
+| `src/qgen/profiling/cv_profile.py` | One extraction-role LLM call per CV; cache by document hash | RO1 | anonymised CV text, `prompts/profile_cv_v1.md` | `data/processed/profiles/cv/<cv_id>.json` | N |
+| `src/qgen/profiling/jd_profile.py` | Chosen extractor proposes JD requirements; one LLM call structures them and may add only verbatim misses | RO1 | JD text, extractor spans, `prompts/profile_jd_v1.md` | `data/processed/profiles/jd/<jd_id>.json` | N |
+| `scripts/build_profiles.py` | Dry-run or live profile extraction for unique dev+test documents; 30-CV spot-check export | RO1 | frozen pairs, sidecar texts, profiling config | profiles, `profile_report.json`, spot-check files | N |
+| `src/qgen/profiling/spotcheck.py` | Attach cached CV profiles to the seeded 30-CV sample and render the review page | RO1 | spot-check JSONL, cached CV profiles | `data/annotations/cv_profile_spotcheck.html` | N |
+| `src/qgen/profiling/cv_spotcheck.html` | Manual side-by-side CV versus profile review page with OK/Not OK fields and CSV download | RO1 | embedded sample JSON | downloaded checklist CSV | N |
+| `scripts/export_cv_spotcheck.py` | Rebuild the 30-CV review page from a sample JSONL and the profile cache | RO1 | sample JSONL, cached profiles | `data/annotations/cv_profile_spotcheck.html` | N |
+| `src/qgen/gap/base.py` | Shared `GapComputer` interface, gap input, sentence evidence helper, TBD checks | RO1, RO4 | pair texts and requirements | typed gap inputs | N |
+| `src/qgen/gap/matrix.py` | `GapMatrix` pydantic model, score-to-label helper, parquet export | RO1 | labelled rows | `GapMatrix` or parquet | N |
+| `src/qgen/gap/lexical.py` | TF-IDF or BM25 gap labels and CV-sentence evidence | RO1, RO4 | CV text, requirements, `configs/gap.yaml` | lexical `GapMatrix` | N |
+| `src/qgen/gap/embedding.py` | Sentence-embedding gap labels using the filter encoder | RO1, RO4 | CV text, requirements, encoder | embedding `GapMatrix` | N |
+| `src/qgen/gap/llm_gap.py` | One structured LLM call per pair; cache key includes pair id and prompt hash | RO1, RO4 | requirements, compact CV, `prompts/gap_llm_v1.md` | LLM `GapMatrix` | N |
+| `src/qgen/gap/hybrid.py` | Lexical labels outside the uncertainty band; LLM only inside the band; records per-row decider and LLM-call share | RO1, RO4 | lexical scores, band, LLM | hybrid `GapMatrix` | Y |
+| `src/qgen/gap/eval_gold.py` | Dev-gold metrics, pair bootstrap, ≤30-cell grid, and preregistered method selection | RO1, RO4 | gold labels, predicted matrices, `configs/gap.yaml` | per-class P/R/F1, macro-F1, GAP recall, kappa, confusion, CIs | N |
+| `src/qgen/gap/eval_jobfit.py` | JobFit validation fit-score check; refuses the test split | RO1, RO4 | gap matrices, JobFit val labels, PP-5 ceiling | Spearman, MAE, CV bootstrap, optional fitted weights | N |
+| `src/qgen/gap/eval_run.py` | Dry-run or live Phase 2.3 evaluation; caches JD spans | RO1, RO4 | gold-dev pairs, JobFit val, extractor, gap methods | `experiments/<ts>-p2-gapdev`, `experiments/<ts>-p2-jobfit-dev` | N |
+| `scripts/eval_gap.py` | CLI for Phase 2.3; dry-run by default; refuses `--split test` | RO1, RO4 | `--split`, `--methods`, `--live`, `--max-tokens` | estimate tables or live metric tables | N |
 
 ## Data contracts
 
-Profile, gap, question, and evaluation schemas are still TBD (later Phase 0–2 tasks). Phase 0.1 defines the cost-logging contracts:
+Question and evaluation schemas remain TBD. Phase 2.1 defines the profile contracts. Phase 2.2 defines the gap contract. Phase 0.1 defines the cost-logging contracts:
+
+**GapMatrix** (in memory or parquet): `pair_id, method, llm_call_share, prompt_hash, rows[]`. Each row is `pair_id, requirement_id, requirement_text, label, score, evidence, method, decided_by`. `label` is `STRENGTH|PARTIAL|GAP`. `score` is in `[0, 1]`. `evidence` is a CV snippet. `decided_by` is `lexical|embedding|llm`. Hybrid `llm_call_share` is the fraction of requirements sent to the LLM.
+
+**CandidateProfile** (`data/processed/profiles/cv/<cv_id>.json`): `cv_id, doc_hash, prompt_hash, skills[], experience[], education[], responsibilities[], domain, seniority, soft_skills[]`. Each skill is `name, category, level, years`. Each experience row is `title, organisation, start, end, years, responsibilities[]`. `seniority` is `intern|junior|mid|senior|lead|unknown`. The LLM returns the content fields; the writer adds the identifiers.
+
+**JobProfile** (`data/processed/profiles/jd/<jd_id>.json`): `jd_id, doc_hash, prompt_hash, extractor, role, domain, seniority, requirements[]`. Each requirement is `requirement_id, text, type, priority, min_years, level, llm_added, jd_start, jd_end`. `type` is `SKILL|KNOWLEDGE|RESPONSIBILITY|OTHER`. `priority` is `must|nice`. `llm_added` is true only when the LLM supplied a requirement the extractor missed and the text appears verbatim in the JD.
+
+**ProfileReport** (`experiments/<run_id>/profile_report.json`): `run_id, live, max_tokens, n_pairs, n_cv, n_jd, extractor, prompt hashes, schema-valid counts and rates, retries, cache_hits, mean requirements per JD, must/nice share, llm_added share, tokens, cost_usd, failures, spotcheck`. Dry-run rates and shares stay null.
+
+
 
 **LLMCallRecord** (`experiments/<run_id>/llm_calls.jsonl`, one JSON object per line):
 `timestamp, phase, stage, role, arm, provider, model, prompt_hash, input_tokens, cached_tokens, output_tokens, cost_usd, latency_s, cache_hit, pair_id`. Optional extras: `error`, `attempt`.
@@ -224,7 +251,7 @@ These definitions live only in `src/qgen/evaluation/metrics.py`.
 
 Statistics in `src/qgen/evaluation/stats.py`: paired t-test or Wilcoxon signed-rank; Cohen's d or rank-biserial r; seeded bootstrap 95% CIs with at least 10,000 draws; Holm-Bonferroni across the primary metrics.
 
-Later contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudget`, `GeneratedQuestion`, `EvaluationRecord`) remain TBD. `QuestionSet` is defined under Variants.
+`CandidateProfile`, `JobProfile`, and `GapMatrix` are defined above. Later contracts (`CompetencyBudget`, `GeneratedQuestion`, `EvaluationRecord`) remain TBD. `QuestionSet` is defined under Variants.
 
 **BaselineSummary** (`experiments/<run_id>/analysis/summary.json`): `run_id, source_runs, bootstrap_draws, bootstrap_seed, hypothesis_tests, metrics, failure_counts, cost_totals, nondeterminism, nondeterminism_source, notes`. Each `metrics` row is `scope, group, metric, comparison, n_pairs, mean, sd, median, iqr, ci_low, ci_high, n_bootstrap`. Missing metric values are stored as `null` in JSON and `TBD` in `analysis/tables/baseline_summary.csv`.
 
@@ -243,7 +270,7 @@ Later contracts (`CandidateProfile`, `JobProfile`, `GapMatrix`, `CompetencyBudge
 | `extraction.provider` | `openai` | Provider for profile extraction |
 | `extraction.model` | `gpt-6-luna` | Pinned extraction model |
 | `extraction.temperature` | `0.0` | Extraction temperature |
-| `extraction.max_tokens` | `TBD` | Max output tokens for extraction |
+| `extraction.max_tokens` | `8192` | Max output tokens for extraction and for gap-LLM calls, which reuse the extraction role |
 | `extraction.reasoning_effort` | `none` | Required if extraction later uses Chat Completions function calling |
 | `judge.provider` | `glm` | Provider for LLM judging |
 | `judge.model` | `glm-5.3-flash` | Pinned judge model (must differ from the generator) |
@@ -440,6 +467,44 @@ Step B caps were approved and applied on 2026-12-23.
 | `annotators` | `[A, B]` | A labels all gold pairs; B labels the double-annotated subset |
 | `batch_size` | `250` | Maximum rows per annotator packet |
 
+### `configs/profiling.yaml`
+
+| key | default | controls |
+|---|---|---|
+| `prompt_cv` | `prompts/profile_cv_v1.md` | CV profile prompt |
+| `prompt_jd` | `prompts/profile_jd_v1.md` | JD profile prompt |
+| `spotcheck_n` | `30` | Number of CVs exported for manual review |
+| `spotcheck_seed` | `42` | Seed for the spot-check sample |
+| `splits` | `[dev, test]` | Frozen pair splits whose documents are profiled |
+
+`configs/models.yaml` `extraction.max_tokens` is `8192`. Live profiling and live gap evaluation refuse to start if that cap is unset. The completing live profile run used this cap after 2414 and 4096 truncated long JDs. Full-set JD output p95 is 3468.05; `ceil(1.5 × p95) = 5203`, above the observed JD max 5093. The pin stays 8192 until gap-output length is measured, because gap calls reuse the extraction role.
+
+### `configs/gap.yaml`
+
+| key | default | controls |
+|---|---|---|
+| `lexical.variant` | `tfidf` | Lexical scorer: `tfidf` or `bm25`; tuned on dev-gold |
+| `lexical.analyzer` | `word` | TF-IDF analyser |
+| `lexical.ngram_min` / `ngram_max` | `1` / `2` | TF-IDF n-gram range |
+| `lexical.min_df` | `1` | Minimum document frequency for TF-IDF terms |
+| `lexical.strength_threshold` | `TBD` | Lexical score at or above this is STRENGTH; tuned in Phase 2.3 |
+| `lexical.partial_threshold` | `TBD` | Lexical score at or above this and below strength is PARTIAL |
+| `embedding.model` | `sentence-transformers/all-MiniLM-L6-v2` | Local encoder for embedding gap; same family as `embeddings.filter_model` |
+| `embedding.strength_threshold` | `TBD` | Embedding STRENGTH cut-off |
+| `embedding.partial_threshold` | `TBD` | Embedding PARTIAL cut-off |
+| `llm.prompt` | `prompts/gap_llm_v1.md` | LLM gap prompt |
+| `hybrid.band_low` | `TBD` | Lexical scores below this are not sent to the LLM as STRENGTH; scores in `[band_low, band_high)` go to the LLM |
+| `hybrid.band_high` | `TBD` | Lexical scores at or above this are STRENGTH without an LLM call |
+| `hybrid.partial_threshold` | `TBD` | Outside the band, scores at or above this and below `band_low` are PARTIAL; lower scores are GAP |
+| `label_weights.STRENGTH` / `PARTIAL` / `GAP` | `1.0` / `0.5` / `0.0` | Default JobFit fit-score weights |
+| `eval.bootstrap_draws` | `10000` | Pair or CV bootstrap draws |
+| `eval.bootstrap_seed` | `42` | Bootstrap seed |
+| `eval.max_grid_configs` | `30` | Phase 2.3 grid cap |
+| `eval.jobfit_split` | `val` | JobFit development split; `test` is refused |
+| `chosen_method` | unset until live selection | Written only after the preregistered rule is applied on dev-gold |
+
+Production labelling refuses TBD thresholds. The hybrid band is `[band_low, band_high)`. Phase 2.3 dry-run `20261224-114619-p2-gapdev` did not write `chosen_method`.
+
 ### `configs/metrics.yaml`
 
 | key | default | controls |
@@ -501,6 +566,13 @@ Phase 1 generation arms:
 - `baseline_naive` (secondary comparator): prompt `prompts/baseline_v1.md`. The same cleaned CV and JD, without the competency-mix, match/shortfall, or repetition instructions. Recorded and hashed. Not yet generated.
 
 **QuestionSet** (`BaselineGenerator.generate`): `pair_id, arm, repeat_id, questions, raw_response, usage, finish_reason, prompt_hash, config_hash, status, error, attempts, seed, failures`.
+
+Phase 2.2 gap-method variants, all behind `GapComputer`:
+
+- `lexical`: TF-IDF cosine of each requirement against CV sentences.
+- `embedding`: sentence-embedding cosine against CV sentences.
+- `llm`: one structured call per pair.
+- `hybrid` (novel): lexical decision outside `[band_low, band_high)`; one LLM call for in-band requirements only.
 
 Treatment and generation ablation arms will be defined when the treatment pipeline is implemented in Phase 2.
 
@@ -567,6 +639,12 @@ Treatment and generation ablation arms will be defined when the treatment pipeli
 - 2026-12-24: Record the Phase 1.9 freeze in `experiments/BASELINE_FREEZE.json` and verify it with `scripts/verify_baseline_freeze.py`. Alternative: keep only `configs/baseline_v1.freeze.json`. Reason: the gate needs hashes of prompts, configs, the split manifest, live main and repeat outputs, and the metric/scorer git blobs. RO impact: RO3. The git tag `baseline-v1` was not created because the working tree is dirty and a commit was not requested.
 - 2026-12-24: Close the Phase 1 gate and create tag `baseline-v1` on commit `76959c7f2b88ab6d3d155d3e21b8a0c5107d0225`. Alternative: leave the gate open until a later request. Reason: step 1.5 requires the tag after the freeze verifier passes, and the working tree was clean. RO impact: RO3. The tag was not pushed. Phase 2 was not started.
 - 2026-12-24: Keep baseline freeze verification on the standard library. Alternative: install the full project dependencies in GitHub Actions. Reason: CI failed because `qgen.evaluation.__init__` imported NumPy, and importing `qgen.data.prep.manifest` would next require pandas and other packages. Hash checks do not need that stack. RO impact: RO3. Frozen metric and scorer blobs are unchanged.
+- 2026-12-24: Profile each unique CV and JD once. JD requirements start from the recorded JobBERT hybrid, then one LLM call structures them. Alternative: one LLM-only profile with no extractor, or batch several documents per call. Reason: Phase 2.1 requires the chosen extractor, one call per document, and verbatim-only LLM additions flagged `llm_added`. RO impact: RO1. Live extraction waits on `extraction.max_tokens` and user approval.
+- 2026-12-24: Hybrid gap uses lexical TF-IDF outside an uncertainty band and one LLM call only for in-band requirements. Alternative: a weighted lexical/LLM score for every row, or an LLM call for every requirement. Reason: RO4-i requires the LLM to adjudicate only uncertain items, and every row must record which path decided. Thresholds and bands stay TBD until Phase 2.3. RO impact: RO1, RO4.
+- 2026-12-24: Phase 2.3 gap-method selection is deferred until adjudicated gold labels, `docs/preregistration_phase2.md`, `extraction.max_tokens`, and live approval exist. Alternative: write provisional thresholds from an unlabelled dry-run, or invent a selection rule. Reason: a chosen method without gold scores would be an unmeasured claim, and test-gold plus JobFit test are reserved for Phase 2.9. RO impact: RO1, RO4-i. Dry-run `20261224-114619-p2-gapdev` logged 19 grid cells and left `configs/gap.yaml` thresholds as TBD.
+- 2026-12-24: Freeze the Phase 2 analysis protocol in `docs/preregistration_phase2.md` before gold-gap scores are inspected. Alternative: choose the gap method after seeing unregistered scores, or leave the selection rule implicit in code. Reason: Phase 2.0 requires a predeclared primary metric, tie-break, and ablation list. RO impact: RO1, RO3, RO4. The selection rule is macro-F1, then GAP recall, then lower LLM-call share, then lower cost. Gold labels are still absent, so no method is chosen.
+- 2026-12-24: Raise `extraction.max_tokens` to 8192 after length stops at 2414 and 4096, then finish live profile extraction. Alternative: keep 2414 from the 10-document pilot, or drop long JDs. Reason: `finish_reason=length` is an error, and seven completed JDs later needed more than 4096 output tokens. RO impact: RO1. Completing run `20261224-131735-p2-profile-live` cached 300/300 CV and JD profiles. The pin remains 8192 until gap-output length is measured.
+- 2026-12-24: Collect the 30-CV profile spot-check in a standalone HTML page. Alternative: review profiles only in JSON files or a spreadsheet. Reason: the reviewer needs the CV text beside the extracted fields and a downloadable checklist. RO impact: RO1. Manual review remains TBD.
 
 ## Change log
 
@@ -611,3 +689,7 @@ Treatment and generation ablation arms will be defined when the treatment pipeli
 - 2026-12-24: Added `scripts/freeze_baseline.py`, `scripts/verify_baseline_freeze.py`, and `experiments/BASELINE_FREEZE.json`.
 - 2026-12-24: Created annotated tag `baseline-v1` on `76959c7` and recorded the Phase 1 gate as passed.
 - 2026-12-24: Made baseline freeze verification stdlib-only so `.github/workflows/baseline-freeze.yml` can run without installing NumPy.
+- 2026-12-24: Added CV/JD profile extraction (`src/qgen/profiling/`, `scripts/build_profiles.py`, `prompts/profile_{cv,jd}_v1.md`, `configs/profiling.yaml`).
+- 2026-12-24: Added gap methods (`src/qgen/gap/`, `prompts/gap_llm_v1.md`, `configs/gap.yaml`). Hybrid is marked novel.
+- 2026-12-24: Added Phase 2.3 gap evaluation (`eval_gold.py`, `eval_jobfit.py`, `eval_run.py`, `scripts/eval_gap.py`). Dry-run only; method not selected.
+- 2026-12-24: Wrote `docs/preregistration_phase2.md`, set `extraction.max_tokens` to 8192, cached 300 CV and 300 JD profiles, and added the 30-CV spot-check HTML export.

@@ -1,0 +1,40 @@
+# Gap computation. Serves: RO1, RO4-i | Phase 2.2.
+# Thresholds and the hybrid uncertainty band stay TBD until Phase 2.3 tuning
+# on the gold gap set. Unit tests pass explicit numeric values; production
+# labelling refuses TBD.
+
+lexical:
+  variant: tfidf
+  analyzer: word
+  ngram_min: 1
+  ngram_max: 2
+  min_df: 1
+  strength_threshold: 0.75
+  partial_threshold: 0.40
+
+embedding:
+  model: sentence-transformers/all-MiniLM-L6-v2
+  strength_threshold: 0.82
+  partial_threshold: 0.68
+
+llm:
+  prompt: prompts/gap_llm_v1.md
+
+hybrid:
+  # Lexical scores below band_low are GAP; scores at or above band_high are
+  # STRENGTH. Scores inside [band_low, band_high) are sent to the LLM.
+  # partial_threshold is reserved for Phase 2.3 tuning.
+  band_low: TBD
+  band_high: TBD
+  partial_threshold: TBD
+
+label_weights:
+  STRENGTH: 1.0
+  PARTIAL: 0.5
+  GAP: 0.0
+
+eval:
+  bootstrap_draws: 10000
+  bootstrap_seed: 42
+  max_grid_configs: 30
+  jobfit_split: val

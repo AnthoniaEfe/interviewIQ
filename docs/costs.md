@@ -56,6 +56,14 @@ Paid calls began on 2026-12-23. Dry-run rows are estimates and do not change cum
 | 2026-12-24 | 20261224-p1-judge-stability-r2-live | p1 | judge | judge | 40 | 45988 | 9435 | 0.01159266 | 0.3087923 | 10 | 9.7046677 |
 | 2026-12-24 | 20261224-p1-score-main-classifier-dry | p1 | classifier | classifier | 600 (estimate) | 516530 (estimate) | 486000 upper bound | 0.32047950 estimate / 0 actual | 0.3087923 | 10 | 9.7046677 |
 | 2026-12-24 | 20261224-p1-score-main-classifier-live | p1 | classifier | classifier | 1200 | 1045014 | 264989 | 0.14482923 | 0.4536215 | 10 | 9.5598385 |
+| 2026-12-24 | 20261224-104821-p2-profile-dry | p2 | profile | treatment | 600 (estimate) | 633928 (estimate) | TBD (`extraction.max_tokens` unset) | input-only $0.0633928 / 0 actual | 0.4536215 | 10 | 10 |
+| 2026-12-24 | 20261224-114619-p2-gapdev | p2 | gapdev | llm+hybrid | 40 LLM + 240 hybrid worst-case (estimate) | 77674 LLM / 466044 hybrid (estimate) | TBD (`extraction.max_tokens` unset) | input-only $0.0077674 + $0.0466044 / 0 actual | 0.4536215 | 10 | 10 |
+| 2026-12-24 | 20261224-114619-p2-jobfit-dev | p2 | jobfit-dev | llm+hybrid | 500 LLM + 500 hybrid worst-case (estimate) | 2172002 each (estimate) | TBD (`extraction.max_tokens` unset) | input-only $0.2172002 + $0.2172002 / 0 actual | 0.4536215 | 10 | 10 |
+| 2026-12-24 | 20261224-121017-p2-profile-dry | p2 | profile | treatment | 10 (estimate) | 8885 (estimate) | 81920 upper bound | 0.04184850 estimate / 0 actual | 0.4536215 | 10 | 10 |
+| 2026-12-24 | 20261224-121039-p2-profile-live | p2 | profile | treatment | 10 | 11275 | 9875 | 0.00606500 | 0.4596865 | 10 | 9.99393500 |
+| 2026-12-24 | 20261224-121412-p2-profile-live | p2 | profile | treatment | 306 | 221636 | 164231 | 0.10295376 | 0.56264026 | 10 | 9.89098124 |
+| 2026-12-24 | 20261224-123434-p2-profile-live | p2 | profile | treatment | 195 | 421450 | 356338 | 0.21448173 | 0.77712199 | 10 | 9.67649951 |
+| 2026-12-24 | 20261224-131735-p2-profile-live | p2 | profile | treatment | 113 | 229009 | 198046 | 0.12017403 | 0.89729602 | 10 | 9.55632548 |
 
 Notes:
 - `20261223-001351-p0-pilot-live` logged one failed Luna call (`max_tokens` rejected) at $0.00. Cache re-run did not start.
@@ -82,4 +90,11 @@ Notes:
 - Cumulative project cost is $0.4536215. Phase 0 remaining budget is $4.98654 of $5. Phase 1 spend is $0.4401615 of $10.
 - Phase 1.9 freeze check on 2026-12-24 made no API calls. Phase 1 total remains $0.4401615 against the $10 Phase 1 budget, leaving $9.5598385.
 - Phase 1.5 gate close on 2026-12-24 made no API calls. Phase 1 total remains $0.4401615. Cumulative project cost remains $0.4536215.
+- `20261224-104821-p2-profile-dry` counted 600 profile calls for 300 CVs and 300 JDs. Input tokens 633,928. Input-only cost $0.0633928. Output upper bound was TBD at that time because `extraction.max_tokens` was unset. Actual cost $0. Live profiling was not started in that step.
+- `20261224-114619-p2-gapdev` and `20261224-114619-p2-jobfit-dev` counted Phase 2.3 gap-LLM tokens on 40 dev-gold pairs (1,252 requirements) and 500 JobFit validation pairs. LLM-only input-only estimate is $0.0077674 + $0.2172002 = $0.2249676 for 540 calls. Hybrid worst-case adds $0.0466044 on gold (6 grid bands × 40 pairs, full requirement list) and $0.2172002 on JobFit validation. Combined input-only worst case $0.4887722. Output tokens and full USD were TBD at that time because `extraction.max_tokens` was unset. Actual cost $0. Live gap evaluation was not started.
+- `20261224-121017-p2-profile-dry` estimated a 5 CV + 5 JD live pilot at cap 8192: 10 calls, 8,885 input tokens, 81,920 upper-bound output tokens, upper-bound $0.0418485. Actual cost $0.
+- `20261224-121039-p2-profile-live` completed that 10-document pilot. All 10 calls finished with `finish_reason=stop`. Logged cost $0.006065. Observed p95 output 1,609 tokens.
+- `20261224-121412-p2-profile-live` started the full live extraction at cap 2414. It wrote 300 CV profiles and 10 JD profiles, then two JDs hit `finish_reason=length`. The process stopped before a `cost_summary.json` was written. Logged calls: 306; cost $0.10295376.
+- `20261224-123434-p2-profile-live` resumed at cap 4096 and wrote 177 further JD profiles. Six JDs still hit `finish_reason=length`. The process stopped before a `cost_summary.json` was written. Logged calls: 195; cost $0.21448173.
+- `20261224-131735-p2-profile-live` finished the remaining 113 JDs at cap 8192. All 113 calls finished with `finish_reason=stop`. Cache hits reused 300 CV and 187 JD profiles. Logged cost $0.12017403. Combined live profile cost is $0.44367452. Phase 2 spend is $0.44367452 of $10. Cumulative project cost is $0.89729602.
 - Cost per completed pilot question set, counting the earlier cached generation, is $0.0075493 / 10 = $0.00075493. This is a Phase 0 draft-pilot figure, not the Phase 1 baseline cost.

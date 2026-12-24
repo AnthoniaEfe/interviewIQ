@@ -170,6 +170,31 @@ Each metric is defined so that a non-specialist reader can interpret the later t
 
 A *bootstrap 95% confidence interval* resamples CV–JD pairs with replacement and records the range that contains the middle 95% of resampled means. Phase 1 intervals use 10,000 draws and seed 42 (`20261224-p1-baseline-summary`). No hypothesis test is reported in Phase 1. Human preference remains TBD. [CITATION NEEDED: bootstrap confidence intervals]
 
+### 4.13 Profile extraction (Phase 2.1)
+
+A *profile* is a structured JSON summary of one CV or one job description. Later gap analysis is intended to read these fields rather than the raw documents.
+
+Each unique CV is sent once to `gpt-6-luna` with `prompts/profile_cv_v1.md` (SHA-256 `b9a7230cb86652577db9463f08305517e43e760ede5207b3bae8317187e2a91d`) and a strict JSON schema. Each unique JD is first scanned by the recorded JobBERT hybrid extractor. One LLM call with `prompts/profile_jd_v1.md` (SHA-256 `6dc1d6940ad0dc250a2211b24772f5d97b4e3bec2b1ccd651e0b0b743871b337`) then labels type, must/nice priority, minimum years, and level. The model may add a missed requirement only when that text appears verbatim in the JD; those rows are stored with `llm_added=true`. Documents are not batched together. Extraction uses `reasoning_effort=none`. Profiles are cached by document hash.
+
+Dry-run `20261224-104821-p2-profile-dry` counted 300 CVs and 300 JDs from the 300 frozen dev and test pairs, 633,928 input tokens, and 9,166 extractor candidate requirements (mean 30.55 per JD). A later 10-document dry-run, `20261224-121017-p2-profile-dry`, estimated 8,885 input tokens and an upper-bound cost of $0.0418485 at cap 8192. Live pilot `20261224-121039-p2-profile-live` then extracted 5 CVs and 5 JDs for $0.006065; all 10 replies were schema-valid and finished with `finish_reason=stop`. The observed pilot p95 output was 1,609 tokens, so the first full-run cap was set to 2,414. That cap truncated two JDs. A raise to 4,096 still truncated six long JDs. The completing live run used cap 8,192.
+
+Thirty CVs were sampled for manual spot-check with seed 42. The review page is `data/annotations/cv_profile_spotcheck.html`. Manual fidelity marks remain TBD.
+
+### 4.14 Gap computation (Phase 2.2)
+
+A *gap matrix* labels every job requirement as STRENGTH, PARTIAL, or GAP against the candidate CV. STRENGTH means the CV clearly meets the requirement. PARTIAL means related or insufficient evidence. GAP means no evidence.
+
+Four methods share one interface. The lexical method scores TF-IDF cosine similarity between a requirement and CV sentences. The embedding method does the same with sentence vectors from `sentence-transformers/all-MiniLM-L6-v2`. The LLM method sends all requirements and compact CV text in one `gpt-6-luna` call with `prompts/gap_llm_v1.md` (SHA-256 `7706d5b6b910687134f3e3ddb5b53e3a350bd87970ab6e62a15194c0eb937a67`) and `reasoning_effort=none`. The hybrid method, marked as a novel combination, lets the lexical score decide clear cases and calls the LLM only for requirements inside an uncertainty band. Each hybrid row records whether lexical matching or the LLM decided, and the matrix records the share of requirements sent to the LLM. Every row stores a CV evidence snippet.
+
+Score thresholds and the hybrid band in `configs/gap.yaml` remain TBD until Phase 2.3 tuning on the gold gap set. No gap-method F1 has been measured.
+
+### 4.15 Gap-method evaluation design (Phase 2.3)
+
+Phase 2.3 compares gap methods on development material only. *Macro-F1* is the unweighted mean of STRENGTH, PARTIAL, and GAP F1. *GAP recall* is the share of gold GAP rows that a method also labels GAP. *Cohen's kappa* here compares a method with the adjudicated gold labels after correcting for chance agreement. Bootstrap 95% intervals resample gold pairs, with 10,000 draws and seed 42. Because the development gold set has 40 pairs, confidence-interval widths are reported and the best grid cell is treated as an overfitting risk rather than a confirmed ranking.
+
+The search grid is capped at 30 configurations and is logged in full. It varies the lexical variant (`tfidf` or `bm25`), lexical and embedding thresholds, and hybrid band and partial thresholds. JobFit validation maps each gap matrix to `fit = sum(w_label * importance) / sum(importance)` with default weights STRENGTH 1, PARTIAL 0.5, and GAP 0, then compares that scalar with `skills_match`, `experience_level_match`, and `overall_fit` using Spearman correlation and mean absolute error. Bootstrap resampling is over CVs. The double-rated JobFit agreement from preprocessing is the reported ceiling. JobFit test pairs and test-gold labels are reserved for a later step and were not read.
+
+Dry-runs `20261224-114619-p2-gapdev` and `20261224-114619-p2-jobfit-dev` counted tokens only. The 40 development gold pairs contained 1,252 extractor requirements. One LLM gap call per gold pair used 77,674 input tokens (input-only $0.0077674). The 500 JobFit validation pairs used 2,172,002 input tokens (input-only $0.2172002). A hybrid worst case that sends every requirement to the LLM, times six gold grid bands, adds 240 gold calls and 500 JobFit calls. Combined input-only worst case is $0.4887722. Those dry-runs left output tokens and full USD as TBD because `extraction.max_tokens` was then unset. The cap is now 8,192, but a refreshed full USD estimate was not recomputed in this step. Gold F1, JobFit correlations, and the selected method remain TBD. Live scoring was not started. The selection rule is recorded in `docs/preregistration_phase2.md`.
 
 ## 5. Implementation
 
@@ -217,6 +242,14 @@ The placeholders `{jd_text_llm}` and `{cv_text_llm}` are filled from the sidecar
 ### 5.9 Baseline generation, scoring, and summary modules (Phase 1)
 
 `scripts/run_baseline.py` generates one arm on a split or on a named pair list and writes `experiments/<run_id>/all_sets.jsonl`. `scripts/calibrate_pilot.py` records the Phase 1.2 pilot. `scripts/score_sets.py` computes validity, automatic relevance, redundancy, and, when classifier labels exist, coverage, L1 deviation, and entropy. `scripts/judge_sets.py` writes blinded judge scores. `scripts/analyze_nondeterminism.py` compares repeated sets. `scripts/summarize_baseline.py` writes the descriptive Phase 1 summary. Figure and table readers for F3, F4, F7, and T4 can load the baseline files; those figures and tables are rendered only on request.
+
+### 5.10 Profile extraction and spot-check (Phase 2.1)
+
+`scripts/build_profiles.py` extracts one profile per unique CV and JD on the frozen dev and test splits. Profiles are cached under `data/processed/profiles/`. `scripts/export_cv_spotcheck.py` rebuilds `data/annotations/cv_profile_spotcheck.html` from the seeded 30-CV sample and the cached profiles. The page shows CV text beside skills, experience, education, responsibilities, domain, seniority, and soft skills, and it downloads a checklist CSV.
+
+### 5.11 Gap-method evaluation (Phase 2.3)
+
+`scripts/eval_gap.py` refuses `--split test` and JobFit test. Dry-run is the default. Requirement spans from the recorded JobBERT hybrid extractor are cached under `data/interim/gap_spans/`. Gold requirement identifiers use the same pair-level scheme as the annotation packets. Live scoring writes per-class metrics, confusion matrices, grid logs, and JobFit comparison tables under `experiments/<run_id>/`. Method selection reads a YAML `selection_rule` block from `docs/preregistration_phase2.md` and writes the winner into `configs/gap.yaml` only after that live scoring. Unit tests cover the test-split refusal, synthetic gold metrics, the 30-cell cap, default fit scores, JobFit MAE, and the selection helper.
 
 
 ## 6. Results
@@ -367,14 +400,43 @@ Median, standard deviation, and IQR for every metric, plus breakdowns by tier, p
 
 These figures describe how much the instructed prompt changes each available metric relative to the naive prompt. On this descriptive summary, the instructed arm has a higher mean coverage fraction, a lower mean L1 deviation, and a higher mean entropy than the naive arm. They are not a claim that the treatment improves on the instructed baseline, and no hypothesis test was computed. Judge relevance and GLM competency labels remain secondary to later human ratings. F3, F4, F7, and T4 can read the baseline inputs; no figure or table was rendered in this step.
 
+### 6.2 Profile extraction (Phase 2.1)
+
+Live profile extraction finished in `20261224-131735-p2-profile-live` after two incomplete runs. Cache hits reused every previously valid profile. The completing report records 300/300 schema-valid CVs and 300/300 schema-valid JDs. Across the four live profile runs, 624 calls were logged, including 24 length-stop attempts on long JDs. Combined live profile cost is $0.44367452.
+
+| item | value | source |
+|---|---|---|
+| CV profiles | 300 / 300 schema-valid | `data/processed/profiles/cv/` |
+| JD profiles | 300 / 300 schema-valid | `data/processed/profiles/jd/` |
+| requirements | 9,553 | `20261224-131735-p2-profile-live` |
+| mean requirements per JD | 31.84 | same |
+| must share | 0.807 | same |
+| nice share | 0.193 | same |
+| `llm_added` share | 0.041 | same |
+| completing-run retries | 0 | same |
+| JD output p95 / max tokens | 3,468.05 / 5,093 | successful live JD calls |
+| live profile cost | $0.44367452 | `docs/costs.md` |
+
+These figures describe extraction coverage and cost. They are not a gap-method score, and they do not replace the pending manual 30-CV spot-check.
+
+Limitation: two earlier live attempts stopped after length errors, so the logged profile cost includes failed retries. The completing run itself had no length stops.
+
+### 6.3 Gap-method evaluation (Phase 2.3)
+
+Gold-set F1, JobFit validation correlations, and the selected gap method remain TBD. Dry-run token counts are in Section 4.15. No live gap-LLM call was made.
+
 Limitation: competency labels come from a classifier whose agreement with annotator A was moderate (kappa 0.542), so coverage, L1, and entropy inherit that measurement error.
+
+### 6.4 Cost analysis
+
+Phase 2 live profile extraction cost $0.44367452. Cumulative project cost is $0.89729602. Phase 0 remaining budget is $4.98654 of $5. Phase 1 spend remains $0.4401615 of $10. Phase 2 spend is $0.44367452 of $10, leaving $9.55632548. Treatment question-set cost, cost per question set, and component overhead remain TBD until Phase 2 generation runs.
 
 ## 7. Discussion
 TBD
 
 ## 8. Threats to validity
 
-OpenAI positions `gpt-6-luna` for focused, high-volume tasks such as field extraction. Baseline and treatment share this generator, so the comparison remains fair, but absolute question quality may be lower than with a flagship generator. GLM-5.3-Flash keeps always-on thinking. Judge and classifier temperature is pinned to 0.0. Z.AI’s OpenAI-compatible documentation lists temperature as an open interval `(0, 1)` and states that `temperature = 0` is not applicable, so live calls may reject or remap this pin. The same GLM pins are used for every judged item. Human ratings remain the primary evidence; GLM scores stay secondary and must be checked against humans. Pair tiers are constructed from keyword agreement and embedding similarity; they are not human fit labels. The preprocessing PII gate remained failed after the 2026-12-23 retry, and Djinni Step B is still unapproved, so later LLM use of these texts still requires the open audit. SkillSpan validation now includes lexical, NER, and the JobBERT hybrid on dev. LLM scores remain unmeasured. JobSpanBERT has no released extraction head in this setup. The recorded extractor is the JobBERT hybrid. Test-set scores for that extractor remain TBD. Gold packets have not yet been exported, so human gap labels, kappa, and adjudication outcomes remain unmeasured. The hybrid and NER strict intervals overlap, so the higher hybrid point estimate is not treated as a proven improvement. Classifier validation questions have not been generated, so competency-classifier accuracy is unmeasured. The Phase 0 cost logger was verified on live run `20261223-002314-p0-pilot-live` and cache re-run `20261223-002852-p0-pilot-cache`. That pilot used a draft prompt, GLM labels without human validation, and the pairing embedding model for supporting metrics. Those figures must not be treated as Phase 1 baseline results. Other threats remain TBD until the experimental phases run.
+OpenAI positions `gpt-6-luna` for focused, high-volume tasks such as field extraction. Baseline and treatment share this generator, so the comparison remains fair, but absolute question quality may be lower than with a flagship generator. GLM-5.3-Flash keeps always-on thinking. Judge and classifier temperature is pinned to 0.0. Z.AI’s OpenAI-compatible documentation lists temperature as an open interval `(0, 1)` and states that `temperature = 0` is not applicable, so live calls may reject or remap this pin. The same GLM pins are used for every judged item. Human ratings remain the primary evidence; GLM scores stay secondary and must be checked against humans. Pair tiers are constructed from keyword agreement and embedding similarity; they are not human fit labels. The preprocessing PII gate remained failed after the 2026-12-23 retry, and Djinni Step B is still unapproved, so later LLM use of these texts still requires the open audit. SkillSpan validation now includes lexical, NER, and the JobBERT hybrid on dev. LLM scores remain unmeasured. JobSpanBERT has no released extraction head in this setup. The recorded extractor is the JobBERT hybrid. Test-set scores for that extractor remain TBD. Gold packets have not yet been exported, so human gap labels, kappa, and adjudication outcomes remain unmeasured. Live CV/JD profiles now exist, but the 30-CV spot-check has not been marked, so profile fidelity is still unmeasured. The hybrid and NER strict intervals overlap, so the higher hybrid point estimate is not treated as a proven improvement. Classifier validation questions have not been generated, so competency-classifier accuracy is unmeasured. The Phase 0 cost logger was verified on live run `20261223-002314-p0-pilot-live` and cache re-run `20261223-002852-p0-pilot-cache`. That pilot used a draft prompt, GLM labels without human validation, and the pairing embedding model for supporting metrics. Those figures must not be treated as Phase 1 baseline results. Other threats remain TBD until the experimental phases run.
 
 ## 9. Conclusion & future work
 TBD
