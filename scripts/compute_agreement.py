@@ -23,7 +23,7 @@ if str(ROOT / "src") not in sys.path:
 from qgen.data.annotations import (
     AnnotationError,
     agreement_report,
-    load_gold_pairs,
+    load_annotation_sample,
     write_agreement_artifacts,
 )
 
@@ -47,13 +47,12 @@ def main() -> int:
         if not args.labels.is_file():
             raise AnnotationError(f"Labels file not found: {args.labels}")
         labels = pd.read_parquet(args.labels)
-        gold = load_gold_pairs(ROOT)
-        double_pair_ids = set(gold.loc[gold["double_annotated"].astype(bool), "pair_id"].astype(str))
+        sample = load_annotation_sample(ROOT / "data" / "annotations" / "gap_annotation_sample.json")
         report = agreement_report(
             labels,
             annotator_a=args.annotator_a,
             annotator_b=args.annotator_b,
-            double_pair_ids=double_pair_ids,
+            double_requirement_ids=sample["requirement_ids"],
         )
         paths = write_agreement_artifacts(report, args.output_dir)
     except (AnnotationError, FileNotFoundError) as exc:

@@ -8,6 +8,8 @@ The examples below are **synthetic**. They are not copied from Djinni or any oth
 
 ## What you receive
 
+Each human annotation task has at most 50 rows. The current gold task is a seeded sample of 50 requirements from the gold-dev pairs. Both annotators label the same 50 rows.
+
 Each packet row contains:
 
 - `pair_id`: anonymised pair identifier

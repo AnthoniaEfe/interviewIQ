@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gold gap annotation</title>
+<style>
+  :root {
+    --ink: #1c2430;
+    --muted: #5b6573;
+    --line: #d7dde5;
+    --paper: #f4f6f8;
+    --card: #ffffff;
+    --accent: #1f5f8b;
+    --ok: #1d6b45;
+    --bad: #8b2e2e;
+    --strength: #1d6b45;
+    --partial: #8a5a12;
+    --gap: #8b2e2e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: var(--paper);
+    line-height: 1.45;
+  }
+  header, main { max-width: 1240px; margin: 0 auto; padding: 18px; }
+  h1 { font-size: 1.4rem; margin: 0 0 6px; }
+  h2 { font-size: 1.02rem; margin: 0 0 8px; }
+  p { margin: 0 0 8px; }
+  .muted { color: var(--muted); font-size: 0.92rem; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px;
+    margin: 12px 0;
+  }
+  .split { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 14px; }
+  @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+  .cv {
+    white-space: pre-wrap;
+    background: #f8fafc;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px;
+    max-height: 560px;
+    overflow: auto;
+    font-size: 0.92rem;
+  }
+  .req {
+    font-size: 1.15rem;
+    margin: 8px 0 12px;
+  }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  button, select, input, textarea { font: inherit; }
+  button {
+    border: 1px solid var(--line);
+    background: white;
+    border-radius: 6px;
+    padding: 8px 12px;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: white; border-color: var(--accent); }
+  button.label { min-width: 120px; }
+  button.label.selected.STRENGTH { background: #e5f4ec; border-color: var(--strength); color: var(--strength); }
+  button.label.selected.PARTIAL { background: #f8eedc; border-color: var(--partial); color: var(--partial); }
+  button.label.selected.GAP { background: #f8e8e8; border-color: var(--gap); color: var(--gap); }
+  textarea, input[type="text"], select {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  textarea { min-height: 72px; }
+  .progress { height: 8px; background: #e4e8ee; border-radius: 99px; overflow: hidden; margin: 10px 0 6px; }
+  .progress > span { display: block; height: 100%; background: var(--accent); width: 0; }
+  .warn { color: var(--bad); }
+  .ok { color: var(--ok); }
+  .meta { display: flex; gap: 16px; flex-wrap: wrap; }
+  details summary { cursor: pointer; font-weight: 600; }
+  ul.guide { margin: 8px 0 0; padding-left: 18px; }
+  kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 0.85rem; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Gold gap annotation</h1>
+  <p class="muted">Label each job requirement against the paired CV as STRENGTH, PARTIAL, or GAP. This task has at most 50 rows. Sampling tier and model predictions are not shown. Progress stays in this browser until you download the completed packets.</p>
+</header>
+<main>
+  <section class="card">
+    <div class="meta">
+      <p id="annotator-line" class="muted">Annotator: —</p>
+      <p id="progress-text" class="muted">0 of 0 labelled</p>
+    </div>
+    <div class="progress" aria-hidden="true"><span id="bar"></span></div>
+    <div class="row">
+      <label>Batch
+        <select id="batch"></select>
+      </label>
+      <button id="jump-unlabelled" type="button">Next unlabelled</button>
+    </div>
+    <details>
+      <summary>Label definitions</summary>
+      <ul class="guide">
+        <li><strong>STRENGTH.</strong> The CV shows clear, direct evidence that the candidate already has this requirement.</li>
+        <li><strong>PARTIAL.</strong> The CV shows related but incomplete evidence, such as a neighbouring tool or junior use.</li>
+        <li><strong>GAP.</strong> The CV does not show the requirement, including cases where the candidate only wants to learn it.</li>
+        <li>Copy a short CV span into <code>evidence_span</code> for STRENGTH and PARTIAL. For GAP, leave it blank unless a CV sentence explicitly shows the skill is missing or only desired.</li>
+        <li>Use the CV only. Do not use outside knowledge. These labels are not the sampling tiers strong / partial / weak.</li>
+      </ul>
+      <p class="muted">Shortcuts: <kbd>1</kbd> STRENGTH, <kbd>2</kbd> PARTIAL, <kbd>3</kbd> GAP, <kbd>N</kbd> next, <kbd>P</kbd> previous.</p>
+    </details>
+    <details>
+      <summary>Load packet files from disk</summary>
+      <p class="muted">CSV or JSONL packets named like <code>A_batch01.csv</code>. Use this if the page was opened without embedded packets.</p>
+      <input id="file" type="file" accept=".csv,.jsonl,text/csv,application/json" multiple>
+      <p id="file-error" class="warn"></p>
+    </details>
+  </section>
+
+  <section id="empty" class="card">
+    <p>No packets are loaded. Export the labelling page, or load packet files above.</p>
+  </section>
+
+  <section id="work" class="card hidden">
+    <p id="position" class="muted"></p>
+    <div class="split">
+      <div>
+        <h2>CV</h2>
+        <div id="cv" class="cv"></div>
+      </div>
+      <div>
+        <h2>Requirement</h2>
+        <p id="pair" class="muted"></p>
+        <div id="requirement" class="req"></div>
+        <div class="row" id="labels">
+          <button type="button" class="label STRENGTH" data-label="STRENGTH">STRENGTH</button>
+          <button type="button" class="label PARTIAL" data-label="PARTIAL">PARTIAL</button>
+          <button type="button" class="label GAP" data-label="GAP">GAP</button>
+        </div>
+        <p class="muted" style="margin-top:12px;">Evidence span</p>
+        <textarea id="evidence" placeholder="Short span copied from the CV"></textarea>
+        <div class="row" style="margin-top:8px;">
+          <button id="use-selection" type="button">Use selected CV text</button>
+        </div>
+        <p id="evidence-warn" class="warn hidden">STRENGTH and PARTIAL should include a CV evidence span.</p>
+        <div class="row" style="margin-top:14px;">
+          <button id="prev" type="button">Previous</button>
+          <button id="next" type="button" class="primary">Next</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Add a missing requirement</h2>
+    <p class="muted">Use this only if a job requirement is absent from the packet. The new id starts with <code>added-</code>.</p>
+    <input id="added-text" type="text" placeholder="Missing requirement text">
+    <div class="row" style="margin-top:8px;">
+      <button id="add-row" type="button">Add to current pair</button>
+    </div>
+    <p id="add-error" class="warn"></p>
+  </section>
+
+  <section class="card">
+    <h2>Download completed packets</h2>
+    <p id="download-note" class="muted">Finish every original requirement in a batch before downloading that batch. Keep the original filenames so import can check completeness.</p>
+    <div class="row">
+      <button id="download-batch" type="button">Download current batch CSV</button>
+      <button id="download-all" type="button" class="primary">Download all completed batches</button>
+    </div>
+    <p id="download-error" class="warn"></p>
+  </section>
+</main>
+
+<script id="embedded-packets" type="application/json">{"annotator":"","packets":[]}</script>
+<script>
+(function () {
+  const FIELDS = ["pair_id", "requirement_id", "requirement_text", "cv_text", "label", "evidence_span", "added_by_annotator"];
+  const ALLOWED = ["STRENGTH", "PARTIAL", "GAP"];
+  const MAX_ROWS = 50;
+  const embedded = JSON.parse(document.getElementById("embedded-packets").textContent || "{}");
+
+  let annotator = embedded.annotator || "";
+  let packets = Array.isArray(embedded.packets) ? embedded.packets : [];
+  let batchIndex = 0;
+  let rowIndex = 0;
+
+  const batchSelect = document.getElementById("batch");
+  const work = document.getElementById("work");
+  const empty = document.getElementById("empty");
+
+  function storageKey() {
+    const signature = packets.map((packet) => packet.name + ":" + (packet.rows || []).length).join("|");
+    return "interviewiq-gap-labels-" + (annotator || "unknown") + "-" + signature;
+  }
+
+  function currentPacket() {
+    return packets[batchIndex] || { name: "", rows: [] };
+  }
+
+  function currentRow() {
+    return currentPacket().rows[rowIndex];
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(storageKey(), JSON.stringify({
+        annotator: annotator,
+        packets: packets.map((packet) => ({
+          name: packet.name,
+          rows: packet.rows
+        }))
+      }));
+    } catch (err) {
+      /* Private browsing can block storage; the session still works. */
+    }
+  }
+
+  function restore() {
+    try {
+      const raw = localStorage.getItem(storageKey());
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      const byName = {};
+      (saved.packets || []).forEach((packet) => { byName[packet.name] = packet.rows || []; });
+      packets.forEach((packet) => {
+        const previous = byName[packet.name];
+        if (!previous) return;
+        const prevById = {};
+        previous.forEach((row) => { prevById[row.requirement_id] = row; });
+        packet.rows.forEach((row) => {
+          const old = prevById[row.requirement_id];
+          if (!old) return;
+          row.label = old.label || "";
+          row.evidence_span = old.evidence_span || "";
+        });
+        previous.filter((row) => row.added_by_annotator).forEach((row) => {
+          if (!packet.rows.some((item) => item.requirement_id === row.requirement_id)) {
+            packet.rows.push(row);
+          }
+        });
+      });
+    } catch (err) {
+      /* Ignore a corrupt saved session and start from the embedded packets. */
+    }
+  }
+
+  function labelledCount(rows) {
+    return rows.filter((row) => ALLOWED.indexOf(String(row.label || "").toUpperCase()) >= 0).length;
+  }
+
+  function originalComplete(packet) {
+    return packet.rows.filter((row) => !row.added_by_annotator).every((row) => ALLOWED.indexOf(String(row.label || "").toUpperCase()) >= 0);
+  }
+
+  function csvEscape(value) {
+    const text = value == null ? "" : String(value);
+    if (/[",\n\r]/.test(text)) return '"' + text.replace(/"/g, '""') + '"';
+    return text;
+  }
+
+  function packetCsv(packet) {
+    const lines = [FIELDS.join(",")];
+    packet.rows.forEach((row) => {
+      lines.push(FIELDS.map((field) => csvEscape(row[field])).join(","));
+    });
+    return lines.join("\n") + "\n";
+  }
+
+  function downloadText(filename, text) {
+    const blob = new Blob([text], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function parseCsv(text) {
+    const rows = [];
+    let row = [];
+    let cell = "";
+    let quoted = false;
+    for (let i = 0; i < text.length; i += 1) {
+      const ch = text[i];
+      if (quoted) {
+        if (ch === '"' && text[i + 1] === '"') { cell += '"'; i += 1; }
+        else if (ch === '"') quoted = false;
+        else cell += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === ",") { row.push(cell); cell = ""; }
+      else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+      else if (ch !== "\r") cell += ch;
+    }
+    if (cell || row.length) { row.push(cell); rows.push(row); }
+    if (!rows.length) return [];
+    const header = rows[0];
+    return rows.slice(1).filter((item) => item.some((value) => value !== "")).map((item) => {
+      const obj = {};
+      header.forEach((name, index) => { obj[name] = item[index] == null ? "" : item[index]; });
+      return normaliseRow(obj);
+    });
+  }
+
+  function parseJsonl(text) {
+    return text.split("\n").filter((line) => line.trim()).map((line) => normaliseRow(JSON.parse(line)));
+  }
+
+  function asBool(value) {
+    if (typeof value === "boolean") return value;
+    return ["1", "true", "yes", "y"].indexOf(String(value || "").trim().toLowerCase()) >= 0;
+  }
+
+  function normaliseRow(row) {
+    return {
+      pair_id: String(row.pair_id || ""),
+      requirement_id: String(row.requirement_id || ""),
+      requirement_text: String(row.requirement_text || ""),
+      cv_text: String(row.cv_text || ""),
+      label: String(row.label || "").trim().toUpperCase(),
+      evidence_span: row.evidence_span == null ? "" : String(row.evidence_span),
+      added_by_annotator: asBool(row.added_by_annotator)
+    };
+  }
+
+  function packetName(filename) {
+    return filename.replace(/\.(csv|jsonl)$/i, "");
+  }
+
+  function renderBatches() {
+    batchSelect.innerHTML = "";
+    packets.forEach((packet, index) => {
+      const option = document.createElement("option");
+      option.value = String(index);
+      const done = labelledCount(packet.rows);
+      option.textContent = packet.name + " (" + done + "/" + packet.rows.length + ")";
+      batchSelect.appendChild(option);
+    });
+    batchSelect.value = String(batchIndex);
+  }
+
+  function render() {
+    document.getElementById("annotator-line").textContent = "Annotator: " + (annotator || "—");
+    const total = packets.reduce((sum, packet) => sum + packet.rows.length, 0);
+    const done = packets.reduce((sum, packet) => sum + labelledCount(packet.rows), 0);
+    document.getElementById("progress-text").textContent = done + " of " + total + " labelled";
+    document.getElementById("bar").style.width = total ? ((100 * done / total) + "%") : "0";
+    renderBatches();
+    if (!packets.length) {
+      work.classList.add("hidden");
+      empty.classList.remove("hidden");
+      return;
+    }
+    empty.classList.add("hidden");
+    work.classList.remove("hidden");
+    const packet = currentPacket();
+    const row = currentRow();
+    document.getElementById("position").textContent =
+      packet.name + " · row " + (rowIndex + 1) + " of " + packet.rows.length +
+      (row && row.added_by_annotator ? " · added by annotator" : "");
+    document.getElementById("cv").textContent = row ? row.cv_text : "";
+    document.getElementById("pair").textContent = row ? ("pair_id: " + row.pair_id) : "";
+    document.getElementById("requirement").textContent = row ? row.requirement_text : "";
+    document.getElementById("evidence").value = row ? (row.evidence_span || "") : "";
+    document.querySelectorAll("button.label").forEach((button) => {
+      button.classList.toggle("selected", row && row.label === button.dataset.label);
+    });
+    const needsEvidence = row && (row.label === "STRENGTH" || row.label === "PARTIAL") && !String(row.evidence_span || "").trim();
+    document.getElementById("evidence-warn").classList.toggle("hidden", !needsEvidence);
+    document.getElementById("prev").disabled = batchIndex === 0 && rowIndex === 0;
+    const last = batchIndex === packets.length - 1 && rowIndex === packet.rows.length - 1;
+    document.getElementById("next").disabled = last;
+  }
+
+  function setLabel(label) {
+    const row = currentRow();
+    if (!row) return;
+    row.label = label;
+    save();
+    render();
+  }
+
+  function move(delta) {
+    const packet = currentPacket();
+    let nextRow = rowIndex + delta;
+    let nextBatch = batchIndex;
+    if (nextRow >= packet.rows.length) { nextBatch += 1; nextRow = 0; }
+    if (nextRow < 0) {
+      nextBatch -= 1;
+      if (nextBatch < 0) return;
+      nextRow = packets[nextBatch].rows.length - 1;
+    }
+    if (nextBatch >= packets.length) return;
+    batchIndex = nextBatch;
+    rowIndex = nextRow;
+    render();
+  }
+
+  function jumpUnlabelled() {
+    for (let b = 0; b < packets.length; b += 1) {
+      const start = b === batchIndex ? rowIndex + 1 : 0;
+      for (let r = start; r < packets[b].rows.length; r += 1) {
+        if (ALLOWED.indexOf(String(packets[b].rows[r].label || "").toUpperCase()) < 0) {
+          batchIndex = b;
+          rowIndex = r;
+          render();
+          return;
+        }
+      }
+    }
+    for (let b = 0; b <= batchIndex; b += 1) {
+      const end = b === batchIndex ? rowIndex : packets[b].rows.length;
+      for (let r = 0; r < end; r += 1) {
+        if (ALLOWED.indexOf(String(packets[b].rows[r].label || "").toUpperCase()) < 0) {
+          batchIndex = b;
+          rowIndex = r;
+          render();
+          return;
+        }
+      }
+    }
+  }
+
+  document.getElementById("labels").addEventListener("click", (event) => {
+    const button = event.target.closest("button.label");
+    if (button) setLabel(button.dataset.label);
+  });
+  document.getElementById("evidence").addEventListener("input", (event) => {
+    const row = currentRow();
+    if (!row) return;
+    row.evidence_span = event.target.value;
+    save();
+    render();
+  });
+  document.getElementById("use-selection").addEventListener("click", () => {
+    const row = currentRow();
+    if (!row) return;
+    const selected = String(window.getSelection() || "").trim();
+    if (!selected) return;
+    row.evidence_span = selected;
+    save();
+    render();
+  });
+  document.getElementById("prev").addEventListener("click", () => move(-1));
+  document.getElementById("next").addEventListener("click", () => move(1));
+  document.getElementById("jump-unlabelled").addEventListener("click", jumpUnlabelled);
+  batchSelect.addEventListener("change", () => {
+    batchIndex = Number(batchSelect.value);
+    rowIndex = 0;
+    render();
+  });
+  document.getElementById("add-row").addEventListener("click", () => {
+    const error = document.getElementById("add-error");
+    error.textContent = "";
+    const row = currentRow();
+    const text = document.getElementById("added-text").value.trim();
+    if (!row) { error.textContent = "Load a packet first."; return; }
+    if (!text) { error.textContent = "Enter the missing requirement text."; return; }
+    const packet = currentPacket();
+    const n = packet.rows.filter((item) => item.added_by_annotator && item.pair_id === row.pair_id).length + 1;
+    packet.rows.push({
+      pair_id: row.pair_id,
+      requirement_id: "added-" + row.pair_id + "-" + n,
+      requirement_text: text,
+      cv_text: row.cv_text,
+      label: "",
+      evidence_span: "",
+      added_by_annotator: true
+    });
+    document.getElementById("added-text").value = "";
+    rowIndex = packet.rows.length - 1;
+    save();
+    render();
+  });
+  document.getElementById("download-batch").addEventListener("click", () => {
+    const error = document.getElementById("download-error");
+    error.textContent = "";
+    const packet = currentPacket();
+    if (!packet.rows.length) { error.textContent = "No batch is loaded."; return; }
+    if (!originalComplete(packet)) { error.textContent = "Label every original requirement in this batch before download."; return; }
+    downloadText(packet.name + ".csv", packetCsv(packet));
+  });
+  document.getElementById("download-all").addEventListener("click", () => {
+    const error = document.getElementById("download-error");
+    error.textContent = "";
+    if (!packets.length) { error.textContent = "No packets are loaded."; return; }
+    const incomplete = packets.filter((packet) => !originalComplete(packet)).map((packet) => packet.name);
+    if (incomplete.length) {
+      error.textContent = "These batches still have unlabelled rows: " + incomplete.join(", ");
+      return;
+    }
+    packets.forEach((packet, index) => {
+      setTimeout(() => downloadText(packet.name + ".csv", packetCsv(packet)), index * 250);
+    });
+  });
+  document.getElementById("file").addEventListener("change", async (event) => {
+    const error = document.getElementById("file-error");
+    error.textContent = "";
+    const files = Array.from(event.target.files || []);
+    if (!files.length) return;
+    try {
+      const loaded = [];
+      for (const file of files) {
+        const text = await file.text();
+        const rows = file.name.toLowerCase().endsWith(".jsonl") ? parseJsonl(text) : parseCsv(text);
+        loaded.push({ name: packetName(file.name), rows: rows });
+      }
+      loaded.sort((a, b) => a.name.localeCompare(b.name));
+      const nRows = loaded.reduce((total, packet) => total + packet.rows.length, 0);
+      if (nRows > MAX_ROWS) {
+        throw new Error("Human annotation tasks are capped at " + MAX_ROWS + " rows.");
+      }
+      packets = loaded;
+      const match = loaded[0].name.match(/^([A-Za-z0-9]+)/);
+      annotator = match ? match[1] : annotator;
+      batchIndex = 0;
+      rowIndex = 0;
+      restore();
+      save();
+      render();
+    } catch (err) {
+      error.textContent = err && err.message ? err.message : "Could not read those packet files.";
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    const tag = (event.target && event.target.tagName) || "";
+    if (tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT") return;
+    if (event.key === "1") setLabel("STRENGTH");
+    if (event.key === "2") setLabel("PARTIAL");
+    if (event.key === "3") setLabel("GAP");
+    if (event.key === "n" || event.key === "N" || event.key === "ArrowRight") move(1);
+    if (event.key === "p" || event.key === "P" || event.key === "ArrowLeft") move(-1);
+  });
+
+  const embeddedRows = packets.reduce((total, packet) => total + (packet.rows || []).length, 0);
+  if (embeddedRows > MAX_ROWS) {
+    packets = [];
+    document.getElementById("empty").hidden = false;
+    document.getElementById("work").hidden = true;
+    document.getElementById("progress-text").textContent = "This page exceeds the 50-row human annotation cap.";
+  } else {
+    restore();
+    render();
+  }
+})();
+</script>
+</body>
+</html>

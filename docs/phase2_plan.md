@@ -6,7 +6,7 @@ Git: no step runs git write commands (rule 10). Where a step says "tag", the age
 ## Dependencies (all must be true before 2.1)
 - Phase 1 gate passed; `scripts/verify_baseline_freeze.py` passes; you have created tag `baseline-v1` yourself.
 - Step 0.5 done: `chosen_extractor` recorded (currently TBD) with SkillSpan dev results.
-- Step 0.6 done: gold gap set annotated and adjudicated (40 dev-gold pairs, 60 test-gold pairs, 30 double-annotated, kappa reported).
+- Step 0.6 done: gold gap set annotated and adjudicated. After the 2026-12-26 deviation, Phase 2.3 uses a 50-row gold-dev sample labelled by both annotators, with kappa reported. Test-gold labelling, if done, is a later task of at most 50 rows.
 - JobFit-JevBench preprocessed (PP-5); alias map approved (PP-3); `pricing.yaml` filled for both models.
 
 ## Principles

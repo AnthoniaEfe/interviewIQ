@@ -24,9 +24,9 @@ hybrid:
   # Lexical scores below band_low are GAP; scores at or above band_high are
   # STRENGTH. Scores inside [band_low, band_high) are sent to the LLM.
   # partial_threshold is reserved for Phase 2.3 tuning.
-  band_low: TBD
-  band_high: TBD
-  partial_threshold: TBD
+  band_low: 0.44
+  band_high: 0.75
+  partial_threshold: 0.44
 
 label_weights:
   STRENGTH: 1.0

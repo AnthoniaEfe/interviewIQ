@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from qgen.data.annotations import load_human_annotation_cap, require_human_row_cap
 from qgen.profiling.cv_profile import profile_cache_path
 
 TEMPLATE = Path(__file__).with_name("cv_spotcheck.html")
@@ -62,6 +63,7 @@ def render_spotcheck_html(items: list[dict[str, Any]], *, source: str) -> str:
 
 def write_spotcheck_html(root: Path, sample_path: Path, output_path: Path) -> Path:
     items = load_spotcheck_items(root, sample_path)
+    require_human_row_cap(len(items), load_human_annotation_cap(root))
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(

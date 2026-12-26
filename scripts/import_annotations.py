@@ -20,10 +20,10 @@ if str(ROOT / "src") not in sys.path:
 
 from qgen.data.annotations import (
     AnnotationError,
-    assert_gold_coverage,
+    assert_sample_coverage,
     import_packets,
+    load_annotation_sample,
     load_extraction_config,
-    load_gold_pairs,
     write_gap_labels,
 )
 
@@ -60,7 +60,8 @@ def main() -> int:
             )
         frame = import_packets(files, expected_dir=args.expected_dir)
         config = load_extraction_config(ROOT)
-        assert_gold_coverage(frame, load_gold_pairs(ROOT), annotators=config["annotators"])
+        sample = load_annotation_sample(ROOT / "data" / "annotations" / "gap_annotation_sample.json")
+        assert_sample_coverage(frame, sample, annotators=config["annotators"])
         write_gap_labels(frame, args.output)
     except (AnnotationError, FileNotFoundError) as exc:
         print(f"Annotation import failed: {exc}", file=sys.stderr)

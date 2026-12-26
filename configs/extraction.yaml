@@ -8,4 +8,8 @@ knowledge_model: jjzha/jobbert_knowledge_extraction
 hybrid_components: [skill_ner, knowledge_ner]
 packet_seed: 42
 annotators: [A, B]
-batch_size: 250
+# Human annotation tasks are capped at 50 rows.
+max_human_annotation_rows: 50
+batch_size: 50
+# Phase 2.3 human gold labels are sampled from gold-dev only.
+annotation_split: dev

@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
+import shutil
 import sys
 from pathlib import Path
 
@@ -27,15 +29,16 @@ if str(ROOT / "src") not in sys.path:
 from qgen.config import ConfigError, ModelPrice, load_yaml
 from qgen.data.annotations import (
     AnnotationError,
-    assign_annotators,
     batch_rows,
-    build_packet_rows,
     cache_key,
     load_extraction_config,
     load_gold_pairs,
     require_chosen_extractor,
+    require_human_row_cap,
+    sample_annotation_rows,
     spans_to_requirements,
     split_jd_sentences,
+    write_annotation_sample,
     write_packet,
 )
 from qgen.data.freeze import FreezeMismatchError, verify_preprocessing_freeze
@@ -172,6 +175,30 @@ def _extract_gold_requirements(gold: pd.DataFrame, extractor_name: str, extracto
     return by_pair
 
 
+def _archive_oversized_packets(packet_dir: Path, cap: int) -> None:
+    """Keep the previous full packets if any annotator task exceeded the row cap."""
+    if not packet_dir.is_dir():
+        return
+    oversized = False
+    for annotator in ("A", "B"):
+        n_rows = 0
+        for path in packet_dir.glob(f"{annotator}_batch*.jsonl"):
+            with path.open(encoding="utf-8") as handle:
+                n_rows += sum(1 for _ in handle)
+        if n_rows > cap:
+            oversized = True
+            break
+    if not oversized:
+        return
+    archive = packet_dir.parent / "packets_full_20261225"
+    if archive.exists():
+        for stale in packet_dir.glob("*_batch*.*"):
+            stale.unlink()
+        return
+    shutil.move(str(packet_dir), str(archive))
+    packet_dir.mkdir(parents=True, exist_ok=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Export blinded gap-annotation packets.")
     parser.add_argument("--dry-run", action="store_true", help="Estimate extraction cost and stop.")
@@ -211,6 +238,12 @@ def main() -> int:
                 "LLM extraction is not approved for packet export, and "
                 "gap labels must not be produced by an LLM."
             )
+        cap = int(config["max_human_annotation_rows"])
+        batch_size = int(config["batch_size"])
+        if batch_size > cap:
+            raise ConfigError(
+                f"batch_size {batch_size} exceeds max_human_annotation_rows {cap}."
+            )
         extractor = _build_extractor(extractor_name, config)
         requirements = _extract_gold_requirements(gold, extractor_name, extractor)
         internal_path = ROOT / "data" / "annotations" / "gap_requirements.jsonl"
@@ -218,13 +251,37 @@ def main() -> int:
             for pair_id, rows in requirements.items():
                 for row in rows:
                     handle.write(json.dumps(row, ensure_ascii=False) + "\n")
-        assignment = assign_annotators(gold, config["annotators"])
+        split = str(config["annotation_split"])
+        sample_pairs = gold[gold["split"].astype(str) == split].copy()
+        if sample_pairs.empty:
+            raise AnnotationError(f"No gold pairs found for annotation split {split!r}.")
+        sample_rows = sample_annotation_rows(
+            sample_pairs,
+            requirements,
+            n_rows=cap,
+            seed=int(config["packet_seed"]),
+        )
+        require_human_row_cap(len(sample_rows), cap)
+        write_annotation_sample(
+            ROOT / "data" / "annotations" / "gap_annotation_sample.json",
+            sample_rows,
+            seed=int(config["packet_seed"]),
+            split=split,
+            cap=cap,
+        )
         packet_dir = ROOT / "data" / "annotations" / "packets"
+        _archive_oversized_packets(packet_dir, cap)
+        if packet_dir.exists():
+            for stale in packet_dir.glob("*_batch*.*"):
+                stale.unlink()
         written = []
-        for annotator, frame in assignment.items():
+        for annotator in config["annotators"]:
             seed = int(config["packet_seed"]) + (0 if annotator == config["annotators"][0] else 1)
-            rows = build_packet_rows(frame, requirements, seed=seed)
-            for batch_index, batch in enumerate(batch_rows(rows, int(config["batch_size"])), start=1):
+            rows = list(sample_rows)
+            random.Random(seed).shuffle(rows)
+            require_human_row_cap(len(rows), cap)
+            for batch_index, batch in enumerate(batch_rows(rows, batch_size), start=1):
+                require_human_row_cap(len(batch), cap)
                 stem = packet_dir / f"{annotator}_batch{batch_index:02d}"
                 jsonl_path, csv_path = write_packet(stem, batch)
                 written.append({"annotator": annotator, "jsonl": str(jsonl_path), "csv": str(csv_path), "n": len(batch)})
@@ -232,6 +289,10 @@ def main() -> int:
             "extractor": extractor_name,
             "n_gold_pairs": int(len(gold)),
             "n_requirements": int(sum(len(rows) for rows in requirements.values())),
+            "n_human_rows": len(sample_rows),
+            "max_human_annotation_rows": cap,
+            "annotation_split": split,
+            "n_sample_pairs": len({row["pair_id"] for row in sample_rows}),
             "packets": written,
             "seed": config["packet_seed"],
         }

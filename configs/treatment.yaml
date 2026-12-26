@@ -1,0 +1,28 @@
+# Phase 2 treatment pool settings. Serves: RO1, RO2 | Phase 2.4.
+# Model, reasoning effort, temperature, N, and the per-question word limit
+# come from generation_common.yaml and must not be overridden here.
+generation_common: configs/generation_common.yaml
+competencies: configs/competencies.yaml
+alpha: 2
+max_regen: 2
+pool_variants:
+  full:
+    prompt: prompts/treatment_pool_v1.md
+    gap_aware: true
+    budget: true
+    raw_documents: false
+  nogap:
+    prompt: prompts/treatment_nogap_v1.md
+    gap_aware: false
+    budget: true
+    raw_documents: false
+  nobudget:
+    prompt: prompts/treatment_pool_v1.md
+    gap_aware: true
+    budget: false
+    raw_documents: false
+  instructed:
+    prompt: prompts/baseline_instructed_v1.md
+    gap_aware: false
+    budget: false
+    raw_documents: true

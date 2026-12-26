@@ -13,11 +13,15 @@ from qgen.data.annotations import (
     PACKET_FIELDS,
     AnnotationError,
     agreement_report,
+    assert_sample_coverage,
     build_packet_rows,
     cohens_kappa,
     import_packets,
+    load_human_annotation_cap,
     packet_forbidden_fields,
     require_chosen_extractor,
+    require_human_row_cap,
+    sample_annotation_rows,
     spans_to_requirements,
     split_jd_sentences,
     validate_packet_rows,
@@ -161,3 +165,47 @@ def test_import_and_agreement(tmp_path: Path) -> None:
         ["STRENGTH", "PARTIAL", "GAP", "STRENGTH"],
         ["STRENGTH", "GAP", "GAP", "STRENGTH"],
     ) == pytest.approx(0.6)
+
+
+def test_human_annotation_cap_is_fifty() -> None:
+    root = Path(__file__).resolve().parents[1]
+    assert load_human_annotation_cap(root) == 50
+    require_human_row_cap(50, 50)
+    with pytest.raises(AnnotationError, match="capped at 50"):
+        require_human_row_cap(51, 50)
+
+
+def test_annotation_sample_is_capped_and_spread() -> None:
+    pairs = pd.DataFrame(
+        [
+            {"pair_id": f"p{index}", "cv_text": f"CV {index}."}
+            for index in range(1, 41)
+        ]
+    )
+    requirements = {
+        f"p{index}": [
+            {"requirement_id": f"p{index}::r1", "requirement_text": "Python"},
+            {"requirement_id": f"p{index}::r2", "requirement_text": "SQL"},
+        ]
+        for index in range(1, 41)
+    }
+    first = sample_annotation_rows(pairs, requirements, n_rows=50, seed=42)
+    second = sample_annotation_rows(pairs, requirements, n_rows=50, seed=42)
+    assert len(first) == 50
+    assert [row["requirement_id"] for row in first] == [row["requirement_id"] for row in second]
+    assert len({row["pair_id"] for row in first}) == 40
+    assert all(packet_forbidden_fields(row) == [] for row in first)
+    labels = pd.DataFrame(
+        [
+            {"annotator_id": annotator, "requirement_id": row["requirement_id"]}
+            for annotator in ("A", "B")
+            for row in first
+        ]
+    )
+    assert_sample_coverage(
+        labels,
+        {"requirement_ids": [row["requirement_id"] for row in first]},
+        annotators=["A", "B"],
+    )
+    with pytest.raises(AnnotationError, match="missing"):
+        assert_sample_coverage(labels[labels["annotator_id"] == "A"], {"requirement_ids": [first[0]["requirement_id"]]}, annotators=["A", "B"])

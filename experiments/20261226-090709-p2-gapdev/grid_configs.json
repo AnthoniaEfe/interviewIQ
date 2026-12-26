@@ -1,0 +1,138 @@
+[
+  {
+    "method": "lexical",
+    "lexical.variant": "tfidf",
+    "lexical.strength_threshold": 0.25,
+    "lexical.partial_threshold": 0.1
+  },
+  {
+    "method": "lexical",
+    "lexical.variant": "tfidf",
+    "lexical.strength_threshold": 0.25,
+    "lexical.partial_threshold": 0.2
+  },
+  {
+    "method": "lexical",
+    "lexical.variant": "tfidf",
+    "lexical.strength_threshold": 0.4,
+    "lexical.partial_threshold": 0.1
+  },
+  {
+    "method": "lexical",
+    "lexical.variant": "tfidf",
+    "lexical.strength_threshold": 0.4,
+    "lexical.partial_threshold": 0.2
+  },
+  {
+    "method": "lexical",
+    "lexical.variant": "bm25",
+    "lexical.strength_threshold": 0.25,
+    "lexical.partial_threshold": 0.1
+  },
+  {
+    "method": "lexical",
+    "lexical.variant": "bm25",
+    "lexical.strength_threshold": 0.25,
+    "lexical.partial_threshold": 0.2
+  },
+  {
+    "method": "lexical",
+    "lexical.variant": "bm25",
+    "lexical.strength_threshold": 0.4,
+    "lexical.partial_threshold": 0.1
+  },
+  {
+    "method": "lexical",
+    "lexical.variant": "bm25",
+    "lexical.strength_threshold": 0.4,
+    "lexical.partial_threshold": 0.2
+  },
+  {
+    "method": "embedding",
+    "embedding.strength_threshold": 0.55,
+    "embedding.partial_threshold": 0.3
+  },
+  {
+    "method": "embedding",
+    "embedding.strength_threshold": 0.55,
+    "embedding.partial_threshold": 0.45
+  },
+  {
+    "method": "embedding",
+    "embedding.strength_threshold": 0.7,
+    "embedding.partial_threshold": 0.3
+  },
+  {
+    "method": "embedding",
+    "embedding.strength_threshold": 0.7,
+    "embedding.partial_threshold": 0.45
+  },
+  {
+    "method": "lexical",
+    "lexical.variant": "tfidf",
+    "lexical.strength_threshold": 0.75,
+    "lexical.partial_threshold": 0.4
+  },
+  {
+    "method": "embedding",
+    "embedding.strength_threshold": 0.82,
+    "embedding.partial_threshold": 0.68
+  },
+  {
+    "method": "hybrid",
+    "hybrid.band_low": 0.1,
+    "hybrid.band_high": 0.3,
+    "hybrid.partial_threshold": 0.15,
+    "lexical.variant": "tfidf",
+    "lexical.strength_threshold": 0.3,
+    "lexical.partial_threshold": 0.15
+  },
+  {
+    "method": "hybrid",
+    "hybrid.band_low": 0.15,
+    "hybrid.band_high": 0.4,
+    "hybrid.partial_threshold": 0.2,
+    "lexical.variant": "tfidf",
+    "lexical.strength_threshold": 0.4,
+    "lexical.partial_threshold": 0.2
+  },
+  {
+    "method": "hybrid",
+    "hybrid.band_low": 0.2,
+    "hybrid.band_high": 0.45,
+    "hybrid.partial_threshold": 0.25,
+    "lexical.variant": "tfidf",
+    "lexical.strength_threshold": 0.45,
+    "lexical.partial_threshold": 0.25
+  },
+  {
+    "method": "hybrid",
+    "hybrid.band_low": 0.1,
+    "hybrid.band_high": 0.3,
+    "hybrid.partial_threshold": 0.15,
+    "lexical.variant": "bm25",
+    "lexical.strength_threshold": 0.3,
+    "lexical.partial_threshold": 0.15
+  },
+  {
+    "method": "hybrid",
+    "hybrid.band_low": 0.15,
+    "hybrid.band_high": 0.4,
+    "hybrid.partial_threshold": 0.2,
+    "lexical.variant": "bm25",
+    "lexical.strength_threshold": 0.4,
+    "lexical.partial_threshold": 0.2
+  },
+  {
+    "method": "hybrid",
+    "hybrid.band_low": 0.2,
+    "hybrid.band_high": 0.45,
+    "hybrid.partial_threshold": 0.25,
+    "lexical.variant": "bm25",
+    "lexical.strength_threshold": 0.45,
+    "lexical.partial_threshold": 0.25
+  },
+  {
+    "method": "llm"
+  }
+]

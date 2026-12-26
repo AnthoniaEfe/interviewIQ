@@ -52,9 +52,9 @@ Pool size M = α·N per budget cell, default α = 2.
 
 ## Gap-method evaluation (Phase 2.3)
 
-Development gold: 40 frozen gold-dev pairs. Test-gold (60 pairs) is reserved for Phase 2.9.
+Development gold pairs remain the 40 frozen gold-dev pairs. After the 2026-12-26 deviation, human gold labels for Phase 2.3 are a seeded 50-requirement sample from those pairs. Test-gold (60 pairs) is reserved for Phase 2.9 and, if labelled, is a separate task of at most 50 rows.
 
-Gold metrics: per-class precision/recall/F1, macro-F1, GAP recall, Cohen's kappa versus adjudicated labels, confusion matrix, cost per pair, hybrid LLM-call share. Bootstrap 95% intervals resample pairs, 10,000 draws, seed 42. Because 40 pairs is small, CI widths are reported and the winning cell is treated as an overfitting risk rather than a confirmed ranking.
+Gold metrics: per-class precision/recall/F1, macro-F1, GAP recall, Cohen's kappa versus adjudicated labels, confusion matrix, cost per pair, hybrid LLM-call share. Metrics are computed on the labelled sample, not on every extracted requirement. Bootstrap 95% intervals resample pairs, 10,000 draws, seed 42. Because the labelled sample is small, CI widths are reported and the winning cell is treated as an overfitting risk rather than a confirmed ranking.
 
 The search grid is capped at 30 configs and every cell is logged. The registered grid is the list returned by `qgen.gap.eval_gold.build_grid`. It includes TF-IDF and BM25 lexical variants, a small threshold grid, hybrid bands, the LLM-only method, and two user-supplied initial calibration cells that prioritise avoiding false-positive STRENGTH labels:
 
@@ -83,7 +83,7 @@ selection_rule:
 
 Procedure:
 
-1. Score every logged grid cell on the 40 dev-gold pairs.
+1. Score every logged grid cell against the adjudicated 50-row gold-dev sample. The gap methods may still run on the 40 gold-dev pairs; only labelled rows enter F1.
 2. Choose the cell with the highest macro-F1.
 3. Break remaining ties by higher GAP recall, then lower mean LLM-call share, then lower cost per pair.
 4. If the top two cells have overlapping macro-F1 bootstrap intervals, still apply the point-estimate rule and record the overlap as an overfitting warning.
@@ -104,7 +104,7 @@ Paired tests, effect sizes, and bootstrap CIs. Holm correction within each famil
 
 ## Human evaluation
 
-Blind packets contain three anonymised, randomised sets per human-eval pair: naive, instructed, and treatment. Raters do not see arm names. Primary preference is treatment versus instructed.
+Blind packets contain three anonymised, randomised sets per human-eval pair: naive, instructed, and treatment. Raters do not see arm names. Primary preference is treatment versus instructed. Each human evaluation packet or labelling page is capped at 50 rows. If the frozen 50-pair study needs more rows than that, it is split into separate tasks of at most 50 rows.
 
 ## Cost
 
@@ -113,3 +113,5 @@ Report USD, tokens, cost per question set, and overhead of extraction, gap, pool
 ## Deviations
 
 Any change to this protocol after registration is a dated deviation in `docs/ARCHITECTURE.md`. Gold labels, once adjudicated, are not edited to favour a method.
+
+- 2026-12-26: Human annotation tasks are capped at 50 rows. Phase 2.3 gold-dev scoring uses a seeded 50-requirement sample from the 40 gold-dev pairs, labelled by both annotators. The earlier plan to label every requirement on 40 dev-gold and 60 test-gold pairs is replaced for human work. Test-gold, if labelled later, is a separate task of at most 50 rows. This change was made before any gold labels existed.

@@ -4,7 +4,7 @@
 
 ## Overview
 
-This repository implements a controlled experiment on interview-question generation. A *pipeline* is the sequence of steps that turns a CV and a job description into a scored question set. Phase 0 implements shared infrastructure (config loading and a single LLM wrapper), read-only download and loading of the source datasets, deterministic Djinni filtering plus anonymisation, reusable preprocessing utilities, SkillSpan conversion, JobFit-JevBench pair joining, frozen Djinni CV–JD pairs, SkillSpan extractors, blinded gap-annotation packet tooling, and the metric, statistic, and competency-classifier code used later for RO2/RO3. Phase 1 froze the two baseline arms. Phase 2 currently extracts CV/JD profiles and implements gap methods plus a dry-run evaluator. Question generation for the treatment, diversity filtering, and human evaluation remain later steps. Every paid model call must go through `LLMClient.complete` so cost and cache behaviour stay identical across arms.
+This repository implements a controlled experiment on interview-question generation. A *pipeline* is the sequence of steps that turns a CV and a job description into a scored question set. Phase 0 implements shared infrastructure (config loading and a single LLM wrapper), read-only download and loading of the source datasets, deterministic Djinni filtering plus anonymisation, reusable preprocessing utilities, SkillSpan conversion, JobFit-JevBench pair joining, frozen Djinni CV–JD pairs, SkillSpan extractors, blinded gap-annotation packet tooling with a 50-row human-task cap, and the metric, statistic, and competency-classifier code used later for RO2/RO3. Phase 1 froze the two baseline arms. Phase 2 currently extracts CV/JD profiles, implements gap methods plus a dry-run evaluator, and builds gap-aware candidate pools. Diversity filtering, final selection, and human evaluation remain later steps. Every paid model call must go through `LLMClient.complete` so cost and cache behaviour stay identical across arms.
 
 A *dry run* counts tokens and estimates USD without calling a provider. A *cache* stores a previous answer keyed by model, decoding parameters (including `top_p`, `reasoning_effort`, JSON mode, and thinking), and a hash of the prompt, so an identical request is not paid for twice.
 
@@ -30,7 +30,8 @@ flowchart LR
   CV[CV] --> PROF
   JD[JD] --> PROF
   PROF -.-> GAP[gap matrix]
-  GAP -.-> GEN[question generation - later]
+  GAP -.-> POOL[candidate pools]
+  POOL -.-> GEN[question selection - later]
   GEN -.-> WRAP
 ```
 
@@ -87,9 +88,11 @@ flowchart LR
 | `scripts/eval_skillspan.py` | Run one SkillSpan variant. The recorded JobBERT hybrid needs no LLM. LLM paths dry-run unless `--live`. | RO1 | processed SkillSpan + configs | `experiments/<run_id>/` | N |
 | `scripts/ner_skillspan.py` | Helper interpreter entry point for one or both public NER checkpoints | RO1 | sentence texts, `--tasks` | span JSON | N |
 | `src/qgen/data/annotations.py` | Gap-annotation packets, import checks, Cohen's kappa, and adjudication | RO1 | gold pairs, extractor spans, completed packets | packets, `gap_labels.parquet`, agreement files | N |
-| `scripts/export_annotation_packets.py` | Dry-run gold JD extraction cost, then write blinded annotator packets | RO1 | frozen gold pairs, `configs/extraction.yaml` | packets, requirement cache | N |
+| `scripts/export_annotation_packets.py` | Dry-run gold JD extraction cost, then write a 50-row blinded annotator sample | RO1 | frozen gold pairs, `configs/extraction.yaml`, `configs/annotation.yaml` | packets, sample manifest, requirement cache | N |
 | `scripts/import_annotations.py` | Validate completed packets and write long-format labels | RO1 | completed JSONL/CSV packets | `data/annotations/gap_labels.parquet` | N |
-| `scripts/compute_agreement.py` | Kappa, percent agreement, confusion matrix, and disagreement file | RO1 | `gap_labels.parquet`, double-annotated pairs | agreement JSON/CSV | N |
+| `scripts/compute_agreement.py` | Kappa, percent agreement, confusion matrix, and disagreement file | RO1 | `gap_labels.parquet`, sampled double-annotated rows | agreement JSON/CSV | N |
+| `src/qgen/data/gap_labeler.html` | Standalone browser page for human STRENGTH/PARTIAL/GAP labelling | RO1 | embedded blinded packets | downloaded completed packet CSVs | N |
+| `scripts/export_gap_labeler.py` | Embed one annotator's blank packets into a labelling page | RO1 | `data/annotations/packets/` | `data/annotations/gap_labeler_{A,B}.html` | N |
 | `src/qgen/evaluation/metrics.py` | Pure relevance, coverage, redundancy, and preference functions | RO2, RO3 | labels, embeddings, similarity matrices, choices | metric scalars and reports | N |
 | `src/qgen/evaluation/score_sets.py` | Arm-agnostic scoring of question sets and batched classifier labels. A reply that omits a requested question id is rejected so the LLM wrapper can retry. | RO2, RO3 | question sets, CV/JD texts, classifier | `metrics_per_set.csv`, `classifier_labels.jsonl` | N |
 | `src/qgen/evaluation/judge_sets.py` | Blind per-set judge of relevance and set redundancy; Spearman and weighted kappa between judging passes | RO3 | question sets, CV/JD texts, judge | `judge_scores.csv` | N |
@@ -111,6 +114,8 @@ flowchart LR
 | `scripts/export_competency_labeler.py` | Embed blinded questions into the labelling page | RO2, RO3 | pilot outputs or question CSV, frozen pairs | `data/annotations/competency_labeler.html` | N |
 | `src/qgen/prompts/baseline.py` | Load and render the recorded baseline prompts; check question count and word limit | RO3 | prompt file, cleaned CV/JD, N | chat messages | N |
 | `src/qgen/pipeline/baseline.py` | `BaselineGenerator.generate(pair, arm, repeat_id)` for both baseline arms | RO3 | cleaned pair texts, baseline configs, `LLMClient` | `QuestionSet` | N |
+| `src/qgen/prompting/gap_prompt.py` | Build compact treatment, nogap, nobudget, and instructed pool prompts | RO1, RO2 | profiles, gap matrix, pool variant, requested counts | chat messages and prompt hash | N |
+| `src/qgen/generation/pool.py` | Generate a candidate pool, validate JSON and quotas, regenerate only short dimensions | RO1, RO2 | profiles or cleaned texts, `generation_common.yaml`, `treatment.yaml`, `LLMClient` | `CandidatePool`, token estimate, `pool_shortfalls.jsonl` | N |
 | `src/qgen/pipeline/pilot_baseline.py` | Phase 1.2 baseline runner, dry-run estimates, and calibration report | RO3 | frozen pairs, pilot config, draft classifier and judge prompts | baseline question sets, calibration report | N |
 | `scripts/run_baseline.py` | CLI for baseline generation on a split | RO3 | `--split`, `--limit`, `--pairs-file`, `--arm`, `--repeat-id`, `--seed`, `--run-name`, `--dry-run` | `experiments/<run_id>/question_sets.jsonl` | N |
 | `scripts/analyze_nondeterminism.py` | Per-metric mean, SD and ICC across repeats; exact and cosine set-overlap; coefficient of variation of question count and length | RO3, RO4 | repeat question sets, optional metric files, `embeddings.eval_model` | `experiments/<run_id>/analysis/nondeterminism.csv`, five-line summary | N |
@@ -251,7 +256,11 @@ These definitions live only in `src/qgen/evaluation/metrics.py`.
 
 Statistics in `src/qgen/evaluation/stats.py`: paired t-test or Wilcoxon signed-rank; Cohen's d or rank-biserial r; seeded bootstrap 95% CIs with at least 10,000 draws; Holm-Bonferroni across the primary metrics.
 
-`CandidateProfile`, `JobProfile`, and `GapMatrix` are defined above. Later contracts (`CompetencyBudget`, `GeneratedQuestion`, `EvaluationRecord`) remain TBD. `QuestionSet` is defined under Variants.
+`CandidateProfile`, `JobProfile`, and `GapMatrix` are defined above. Later contracts (`CompetencyBudget`, `EvaluationRecord`) remain TBD. `QuestionSet` is defined under Variants.
+
+**PoolQuestion**: `text, dimension`. `dimension` is one of the five competency names, or null for the instructed pool variant.
+
+**CandidatePool** (`experiments/<run_id>/` in later runs): `pair_id, variant, repeat_id, questions[], requested, counts, shortfalls, prompt_hash, max_tokens, status, error, attempts, usage`. `variant` is `full|nogap|nobudget|instructed`. A *candidate pool* is a larger set of questions than the final N-question interview set.
 
 **BaselineSummary** (`experiments/<run_id>/analysis/summary.json`): `run_id, source_runs, bootstrap_draws, bootstrap_seed, hypothesis_tests, metrics, failure_counts, cost_totals, nondeterminism, nondeterminism_source, notes`. Each `metrics` row is `scope, group, metric, comparison, n_pairs, mean, sd, median, iqr, ci_low, ci_high, n_bootstrap`. Missing metric values are stored as `null` in JSON and `TBD` in `analysis/tables/baseline_summary.csv`.
 
@@ -404,6 +413,21 @@ Step B caps were approved and applied on 2026-12-23.
 | `cv_field` | `cv_text_llm` | Cleaned CV column inserted at `{cv_text_llm}` |
 | `jd_field` | `jd_text_llm` | Cleaned JD column inserted at `{jd_text_llm}` |
 
+### `configs/treatment.yaml`
+
+| key | default | controls |
+|---|---|---|
+| `generation_common` | `configs/generation_common.yaml` | Shared model, effort, temperature, N, and word limit |
+| `competencies` | `configs/competencies.yaml` | Source of the five dimension quotas |
+| `alpha` | `2` | Pool multiplier. Budgeted M per dimension is `alpha * quota` |
+| `max_regen` | `2` | Maximum regeneration calls after the first pool call |
+| `pool_variants.full` | gap-aware, budgeted | Treatment pool prompt `prompts/treatment_pool_v1.md` |
+| `pool_variants.nogap` | budget only | Generic prompt `prompts/treatment_nogap_v1.md` |
+| `pool_variants.nobudget` | gap-aware, no quotas | Same treatment prompt, no dimension counts |
+| `pool_variants.instructed` | raw documents | Frozen `prompts/baseline_instructed_v1.md` asking for M questions |
+
+Pool `max_tokens` is `ceil((generation_common.max_tokens / n_questions) * questions_requested_in_this_call)`. Model, reasoning effort, and temperature are not overridden.
+
 ### `configs/pilot_baseline.yaml`
 
 | key | default | controls |
@@ -463,9 +487,17 @@ Step B caps were approved and applied on 2026-12-23.
 | `skill_model` | `jjzha/jobbert_skill_extraction` | Public SkillSpan SKILL token classifier |
 | `knowledge_model` | `jjzha/jobbert_knowledge_extraction` | Public SkillSpan KNOWLEDGE token classifier |
 | `hybrid_components` | `[skill_ner, knowledge_ner]` | JobBERT hybrid components. No LLM. |
-| `packet_seed` | `42` | Shuffle seed for annotator packet order |
-| `annotators` | `[A, B]` | A labels all gold pairs; B labels the double-annotated subset |
-| `batch_size` | `250` | Maximum rows per annotator packet |
+| `packet_seed` | `42` | Shuffle seed for the 50-row sample and annotator packet order |
+| `annotators` | `[A, B]` | Both annotators label the same sampled rows |
+| `max_human_annotation_rows` | `50` | Gap-export copy of the shared human-task cap |
+| `batch_size` | `50` | Maximum rows per annotator packet; must not exceed the cap |
+| `annotation_split` | `dev` | Gold split sampled for the current human gap task |
+
+### `configs/annotation.yaml`
+
+| key | default | controls |
+|---|---|---|
+| `max_human_annotation_rows` | `50` | Maximum rows in one human annotation packet, labelling page, or review checklist |
 
 ### `configs/profiling.yaml`
 
@@ -567,6 +599,13 @@ Phase 1 generation arms:
 
 **QuestionSet** (`BaselineGenerator.generate`): `pair_id, arm, repeat_id, questions, raw_response, usage, finish_reason, prompt_hash, config_hash, status, error, attempts, seed, failures`.
 
+Phase 2.4 pool variants, selected in `configs/treatment.yaml`:
+
+- `full`: gap-aware prompt with dimension quotas. Shared by later full, fixed-threshold, plain-MMR, and no-MMR arms.
+- `nogap`: generic budgeted prompt without gap labels.
+- `nobudget`: gap-aware prompt without dimension quotas.
+- `instructed`: frozen instructed baseline prompt asking for M questions from the cleaned CV and JD.
+
 Phase 2.2 gap-method variants, all behind `GapComputer`:
 
 - `lexical`: TF-IDF cosine of each requirement against CV sentences.
@@ -645,6 +684,10 @@ Treatment and generation ablation arms will be defined when the treatment pipeli
 - 2026-12-24: Freeze the Phase 2 analysis protocol in `docs/preregistration_phase2.md` before gold-gap scores are inspected. Alternative: choose the gap method after seeing unregistered scores, or leave the selection rule implicit in code. Reason: Phase 2.0 requires a predeclared primary metric, tie-break, and ablation list. RO impact: RO1, RO3, RO4. The selection rule is macro-F1, then GAP recall, then lower LLM-call share, then lower cost. Gold labels are still absent, so no method is chosen.
 - 2026-12-24: Raise `extraction.max_tokens` to 8192 after length stops at 2414 and 4096, then finish live profile extraction. Alternative: keep 2414 from the 10-document pilot, or drop long JDs. Reason: `finish_reason=length` is an error, and seven completed JDs later needed more than 4096 output tokens. RO impact: RO1. Completing run `20261224-131735-p2-profile-live` cached 300/300 CV and JD profiles. The pin remains 8192 until gap-output length is measured.
 - 2026-12-24: Collect the 30-CV profile spot-check in a standalone HTML page. Alternative: review profiles only in JSON files or a spreadsheet. Reason: the reviewer needs the CV text beside the extracted fields and a downloadable checklist. RO impact: RO1. Manual review remains TBD.
+- 2026-12-25: Generate treatment candidate pools from compact profiles and gap evidence, with pool variants as config switches. Alternative: send the full CV and JD in every treatment prompt, or generate only the final N questions. Reason: Phase 2.4 requires a gap-aware pool, over-generation for later selection, and ablations that remove the gap prompt or the budget. The instructed pool reuses the frozen instructed baseline prompt and asks for M questions. RO impact: RO1, RO2. No live pool run was made.
+- 2026-12-25: Export gold gap packets with the recorded JobBERT hybrid. Alternative: keep packets unexported, or extract gold requirements with the LLM. Reason: `chosen_extractor` is now `hybrid`, packet export was requested, and the hybrid needs no LLM. The exporter still refuses LLM extraction and never assigns gap labels. RO impact: RO1. Packets are blank until humans label them.
+- 2026-12-26: Label gold gaps in a local HTML page that downloads the original packet filenames. Alternative: edit the CSV packets by hand. Reason: 3,119 rows are hard to label in a spreadsheet, and import already expects completed `A_batchNN.csv` / `B_batchNN.csv` files. The page hides sampling tier and model predictions, and it never writes labels by itself. RO impact: RO1.
+- 2026-12-26: Cap every human annotation task at 50 rows and restructure gold gap labelling as a seeded 50-row gold-dev sample labelled by both annotators. Alternative: keep the 3,119-row / 892-row packets, or split those packets into 50-row batches that still cover every requirement. Reason: the user judged 800+ rows excessive for human annotation, and no gold labels had been written yet. RO impact: RO1, RO4-i. Phase 2.3 F1 is computed on the labelled sample. This is a preregistration deviation.
 
 ## Change log
 
@@ -693,3 +736,8 @@ Treatment and generation ablation arms will be defined when the treatment pipeli
 - 2026-12-24: Added gap methods (`src/qgen/gap/`, `prompts/gap_llm_v1.md`, `configs/gap.yaml`). Hybrid is marked novel.
 - 2026-12-24: Added Phase 2.3 gap evaluation (`eval_gold.py`, `eval_jobfit.py`, `eval_run.py`, `scripts/eval_gap.py`). Dry-run only; method not selected.
 - 2026-12-24: Wrote `docs/preregistration_phase2.md`, set `extraction.max_tokens` to 8192, cached 300 CV and 300 JD profiles, and added the 30-CV spot-check HTML export.
+- 2026-12-25: Added gap-aware pool prompts and `PoolGenerator` (`src/qgen/prompting/gap_prompt.py`, `src/qgen/generation/pool.py`, `configs/treatment.yaml`).
+- 2026-12-25: Exported blank gold gap-annotation packets with the JobBERT hybrid (100 pairs, 3,119 requirements). Labels remain TBD.
+- 2026-12-26: Added a browser page for gold gap annotation (`src/qgen/data/gap_labeler.html`, `scripts/export_gap_labeler.py`).
+- 2026-12-26: Refreshed the Phase 2.3 dry-run at `extraction.max_tokens=8192`. Live gold scoring was refused because adjudicated labels are absent. Processed JobFit texts already had 0 regex PII hits.
+- 2026-12-26: Capped human annotation tasks at 50 rows and rebuilt gap packets as a 50-row gold-dev sample (`configs/annotation.yaml`).

@@ -13,6 +13,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import random
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
@@ -43,15 +44,32 @@ class AnnotationError(ValueError):
     """Raised when packets, labels, or agreement inputs are invalid."""
 
 
+def load_human_annotation_cap(project_root: Path) -> int:
+    """Return the shared row cap for one human annotation task."""
+    annotation_path = project_root / "configs" / "annotation.yaml"
+    if annotation_path.is_file():
+        raw = load_yaml(annotation_path)
+        return int(raw.get("max_human_annotation_rows", 50))
+    extraction_path = project_root / "configs" / "extraction.yaml"
+    if extraction_path.is_file():
+        extraction = load_yaml(extraction_path)
+        return int(extraction.get("max_human_annotation_rows", 50))
+    return 50
+
+
 def load_extraction_config(project_root: Path) -> dict[str, Any]:
     raw = load_yaml(project_root / "configs" / "extraction.yaml")
     chosen = raw.get("chosen_extractor", "TBD")
+    cap = load_human_annotation_cap(project_root)
+    batch_size = int(raw.get("batch_size", cap))
     return {
         "chosen_extractor": chosen,
         "allowed_extractors": list(raw.get("allowed_extractors") or ["lexical", "ner", "llm", "hybrid"]),
         "packet_seed": int(raw.get("packet_seed", 42)),
         "annotators": list(raw.get("annotators") or ["A", "B"]),
-        "batch_size": int(raw.get("batch_size", 250)),
+        "batch_size": batch_size,
+        "max_human_annotation_rows": cap,
+        "annotation_split": str(raw.get("annotation_split") or "dev"),
         "skill_model": str(raw.get("skill_model") or "jjzha/jobbert_skill_extraction"),
         "knowledge_model": str(raw.get("knowledge_model") or "jjzha/jobbert_knowledge_extraction"),
         "hybrid_components": list(raw.get("hybrid_components") or ["skill_ner", "knowledge_ner"]),
@@ -155,6 +173,92 @@ def assign_annotators(gold: pd.DataFrame, annotators: Sequence[str]) -> dict[str
     for annotator in annotators[1:]:
         assignment[annotator] = double
     return assignment
+
+
+def require_human_row_cap(n_rows: int, cap: int) -> None:
+    """Refuse a human annotation task that exceeds the configured row cap."""
+    if cap < 1:
+        raise AnnotationError("max_human_annotation_rows must be at least 1.")
+    if n_rows > cap:
+        raise AnnotationError(
+            f"Human annotation tasks are capped at {cap} rows; this task has {n_rows}."
+        )
+
+
+def sample_annotation_rows(
+    pairs: pd.DataFrame,
+    requirements_by_pair: Mapping[str, Sequence[Mapping[str, Any]]],
+    *,
+    n_rows: int,
+    seed: int,
+) -> list[dict[str, Any]]:
+    """Sample at most ``n_rows`` requirements, spreading them across pairs."""
+    if n_rows < 1:
+        raise AnnotationError("The annotation sample size must be at least 1.")
+    rng = random.Random(seed)
+    pair_ids = sorted({str(pair_id) for pair_id in pairs["pair_id"].astype(str)})
+    rng.shuffle(pair_ids)
+    queues: dict[str, list[Mapping[str, Any]]] = {}
+    cv_text = {
+        str(row.pair_id): str(row.cv_text)
+        for row in pairs.itertuples(index=False)
+    }
+    for pair_id in pair_ids:
+        rows = [dict(item) for item in requirements_by_pair.get(pair_id, [])]
+        rng.shuffle(rows)
+        queues[pair_id] = rows
+    chosen: list[dict[str, Any]] = []
+    while len(chosen) < n_rows and any(queues[pair_id] for pair_id in pair_ids):
+        for pair_id in pair_ids:
+            if len(chosen) >= n_rows:
+                break
+            if not queues[pair_id]:
+                continue
+            item = queues[pair_id].pop()
+            chosen.append(
+                {
+                    "pair_id": pair_id,
+                    "requirement_id": str(item["requirement_id"]),
+                    "requirement_text": str(item["requirement_text"]),
+                    "cv_text": cv_text[pair_id],
+                    "label": "",
+                    "evidence_span": "",
+                    "added_by_annotator": False,
+                }
+            )
+    if not chosen:
+        raise AnnotationError("No requirements were available for the annotation sample.")
+    rng.shuffle(chosen)
+    return chosen
+
+
+def write_annotation_sample(
+    path: Path,
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    seed: int,
+    split: str,
+    cap: int,
+) -> Path:
+    require_human_row_cap(len(rows), cap)
+    payload = {
+        "seed": seed,
+        "split": split,
+        "n_rows": len(rows),
+        "n_pairs": len({str(row["pair_id"]) for row in rows}),
+        "max_human_annotation_rows": cap,
+        "requirement_ids": [str(row["requirement_id"]) for row in rows],
+        "pair_ids": sorted({str(row["pair_id"]) for row in rows}),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def load_annotation_sample(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise AnnotationError(f"Annotation sample not found: {path}")
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def build_packet_rows(
@@ -358,6 +462,28 @@ def assert_gold_coverage(
         if missing:
             raise AnnotationError(
                 f"Annotator {annotator} is missing labels for {len(missing)} gold pairs, "
+                f"for example {missing[:3]}."
+            )
+
+
+def assert_sample_coverage(
+    labels: pd.DataFrame,
+    sample: Mapping[str, Any],
+    *,
+    annotators: Sequence[str],
+) -> None:
+    """Require every annotator to label the sampled requirement ids."""
+    expected = {str(item) for item in sample.get("requirement_ids") or []}
+    if not expected:
+        raise AnnotationError("The annotation sample has no requirement ids.")
+    for annotator in annotators:
+        observed = set(
+            labels.loc[labels["annotator_id"] == annotator, "requirement_id"].astype(str)
+        )
+        missing = sorted(expected - observed)
+        if missing:
+            raise AnnotationError(
+                f"Annotator {annotator} is missing {len(missing)} sampled requirement ids, "
                 f"for example {missing[:3]}."
             )
 

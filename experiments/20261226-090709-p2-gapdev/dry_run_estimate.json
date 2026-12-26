@@ -1,0 +1,57 @@
+{
+  "split": "dev",
+  "methods": [
+    "lexical",
+    "embedding",
+    "llm",
+    "hybrid"
+  ],
+  "n_dev_gold_pairs": 40,
+  "n_gold_requirements": 1252,
+  "n_jobfit_pairs": 500,
+  "n_jobfit_jobs": 225,
+  "jobfit_split": "val",
+  "grid_configs": 21,
+  "gold_llm_estimate": {
+    "calls": 40,
+    "input_tokens": 71848,
+    "mean_input_tokens": 1796.2,
+    "output_tokens_upper_bound": 327680,
+    "input_only_usd": 0.0071848,
+    "estimated_usd": 0.17102480000000006,
+    "max_tokens": 8192
+  },
+  "gold_hybrid_worst_case_estimate": {
+    "calls": 240,
+    "input_tokens": 431088,
+    "mean_input_tokens": 1796.2,
+    "output_tokens_upper_bound": 1966080,
+    "input_only_usd": 0.0431088,
+    "estimated_usd": 1.0261488000000003,
+    "max_tokens": 8192
+  },
+  "jobfit_llm_estimate": {
+    "calls": 500,
+    "input_tokens": 2172002,
+    "mean_input_tokens": 4344.004,
+    "output_tokens_upper_bound": 4096000,
+    "input_only_usd": 0.2172002,
+    "estimated_usd": 2.2652002000000007,
+    "max_tokens": 8192
+  },
+  "jobfit_hybrid_worst_case_estimate": {
+    "calls": 500,
+    "input_tokens": 2172002,
+    "mean_input_tokens": 4344.004,
+    "output_tokens_upper_bound": 4096000,
+    "input_only_usd": 0.2172002,
+    "estimated_usd": 2.2652002000000007,
+    "max_tokens": 8192
+  },
+  "gold_labels_present": false,
+  "preregistration_present": true,
+  "live": false,
+  "gold_run_id": "20261226-090709-p2-gapdev",
+  "jobfit_run_id": "20261226-090709-p2-jobfit-dev",
+  "note": "Dry-run estimate. Hybrid counts assume one call per pair with every requirement in band. Gold metrics and method selection wait on labels, preregistration, max_tokens, and approval."
+}

@@ -64,6 +64,8 @@ Paid calls began on 2026-12-23. Dry-run rows are estimates and do not change cum
 | 2026-12-24 | 20261224-121412-p2-profile-live | p2 | profile | treatment | 306 | 221636 | 164231 | 0.10295376 | 0.56264026 | 10 | 9.89098124 |
 | 2026-12-24 | 20261224-123434-p2-profile-live | p2 | profile | treatment | 195 | 421450 | 356338 | 0.21448173 | 0.77712199 | 10 | 9.67649951 |
 | 2026-12-24 | 20261224-131735-p2-profile-live | p2 | profile | treatment | 113 | 229009 | 198046 | 0.12017403 | 0.89729602 | 10 | 9.55632548 |
+| 2026-12-26 | 20261226-090709-p2-gapdev | p2 | gapdev | llm+hybrid | 40 LLM + 240 hybrid worst-case (estimate) | 71848 LLM / 431088 hybrid (estimate) | 327680 LLM / 1966080 hybrid upper bound | $0.1710248 + $1.0261488 estimate / 0 actual | 0.89729602 | 10 | 9.55632548 |
+| 2026-12-26 | 20261226-090709-p2-jobfit-dev | p2 | jobfit-dev | llm+hybrid | 500 LLM + 500 hybrid worst-case (estimate) | 2172002 each (estimate) | 4096000 each upper bound | $2.2652002 + $2.2652002 estimate / 0 actual | 0.89729602 | 10 | 9.55632548 |
 
 Notes:
 - `20261223-001351-p0-pilot-live` logged one failed Luna call (`max_tokens` rejected) at $0.00. Cache re-run did not start.
@@ -98,3 +100,4 @@ Notes:
 - `20261224-123434-p2-profile-live` resumed at cap 4096 and wrote 177 further JD profiles. Six JDs still hit `finish_reason=length`. The process stopped before a `cost_summary.json` was written. Logged calls: 195; cost $0.21448173.
 - `20261224-131735-p2-profile-live` finished the remaining 113 JDs at cap 8192. All 113 calls finished with `finish_reason=stop`. Cache hits reused 300 CV and 187 JD profiles. Logged cost $0.12017403. Combined live profile cost is $0.44367452. Phase 2 spend is $0.44367452 of $10. Cumulative project cost is $0.89729602.
 - Cost per completed pilot question set, counting the earlier cached generation, is $0.0075493 / 10 = $0.00075493. This is a Phase 0 draft-pilot figure, not the Phase 1 baseline cost.
+- `20261226-090709-p2-gapdev` and `20261226-090709-p2-jobfit-dev` refreshed the Phase 2.3 dry-run at `extraction.max_tokens=8192`. Gold LLM upper bound is $0.1710248. Gold hybrid worst case is $1.0261488. JobFit LLM and hybrid worst-case upper bounds are $2.2652002 each. A live all-methods run that adds those four figures is $5.727574, above the $5 per-run cap. Actual cost $0. Live scoring was refused because adjudicated gold labels are absent.

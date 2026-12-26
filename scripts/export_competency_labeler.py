@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
+from qgen.data.annotations import load_human_annotation_cap, require_human_row_cap
 from qgen.data.freeze import verify_preprocessing_freeze
 from qgen.data.pair_llm import load_pairs_with_llm_texts
 from qgen.data.splits import verify_splits
@@ -151,6 +152,7 @@ def main() -> int:
         rows = questions_from_csv(args.questions, jd_by_pair)
         source = f"Source: {args.questions.name}. Model labels are hidden."
 
+    require_human_row_cap(len(rows), load_human_annotation_cap(ROOT))
     page = render_page(TEMPLATE.read_text(encoding="utf-8"), rows, source)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(page, encoding="utf-8")
