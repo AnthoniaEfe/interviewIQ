@@ -193,6 +193,22 @@ class AppConfig:
             )
         return ROLE_ALIASES[role]
 
+    def _extraction_llm_max_tokens(self) -> Any:
+        """Return the Phase 2 extraction/gap cap when models.yaml leaves it TBD."""
+        path = self.root / "configs" / "extraction.yaml"
+        if not path.is_file():
+            return None
+        raw = load_yaml(path)
+        value = raw.get("llm_max_tokens")
+        return None if is_unset(value) else value
+
+    def extraction_output_cap(self) -> int | None:
+        """Return the extraction/gap output cap, or None while it is still TBD."""
+        try:
+            return int(self.role_settings("extraction").max_tokens)
+        except ConfigError:
+            return None
+
     def role_settings(self, role: str, overrides: Mapping[str, Any] | None = None) -> RoleSettings:
         """Read provider/model/temperature/max_tokens for ``role`` from models.yaml.
 
@@ -216,8 +232,13 @@ class AppConfig:
             overrides.get("temperature", block.get("temperature")),
             f"models.{canonical}.temperature",
         )
+        max_tokens_raw = overrides.get("max_tokens", block.get("max_tokens"))
+        if canonical == "extraction" and "max_tokens" not in overrides and is_unset(max_tokens_raw):
+            overlay = self._extraction_llm_max_tokens()
+            if overlay is not None:
+                max_tokens_raw = overlay
         max_tokens = _as_int(
-            overrides.get("max_tokens", block.get("max_tokens")),
+            max_tokens_raw,
             f"models.{canonical}.max_tokens",
         )
         seed_raw = overrides.get("seed", block.get("seed"))

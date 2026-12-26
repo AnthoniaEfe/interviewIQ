@@ -28,13 +28,14 @@ def test_repo_configs_raise_on_tbd() -> None:
     config = load_config(root)
     assert config.role_settings("generation").max_tokens == 559
     assert config.role_settings("classifier").max_tokens == 810
-    with pytest.raises(ConfigError, match="TBD"):
-        config.role_settings("extraction")
+    assert config.models_raw["extraction"]["max_tokens"] == "TBD"
+    assert config.role_settings("extraction").max_tokens == 8192
+    assert config.extraction_output_cap() == 8192
     assert config.role_settings("judge").max_tokens == 782
     budget = config.budget()
     assert budget.per_run_cap == 5.0
     assert budget.phase_caps["p0"] == 5.0
-    # Models and prices are pinned; extraction/judge max_tokens remain unset.
+    # Phase 1 pins stay in models.yaml. The Phase 2 extraction cap lives in extraction.yaml.
     assert config.models_raw["generation"]["model"] == "gpt-6-luna"
     assert config.models_raw["judge"]["model"] == "glm-5.3-flash"
     assert config.models_raw["judge"]["temperature"] == 0.0

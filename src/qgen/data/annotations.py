@@ -73,6 +73,7 @@ def load_extraction_config(project_root: Path) -> dict[str, Any]:
         "skill_model": str(raw.get("skill_model") or "jjzha/jobbert_skill_extraction"),
         "knowledge_model": str(raw.get("knowledge_model") or "jjzha/jobbert_knowledge_extraction"),
         "hybrid_components": list(raw.get("hybrid_components") or ["skill_ner", "knowledge_ner"]),
+        "llm_max_tokens": raw.get("llm_max_tokens", "TBD"),
     }
 
 

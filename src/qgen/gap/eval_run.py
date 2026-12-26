@@ -21,7 +21,7 @@ from typing import Any
 import pandas as pd
 import yaml
 
-from qgen.config import ConfigError, is_unset, load_config
+from qgen.config import ConfigError, load_config
 from qgen.data.annotations import (
     load_extraction_config,
     require_chosen_extractor,
@@ -327,8 +327,8 @@ def run_eval_gap(
     gap_cfg = load_gap_config(root)
     prompt, prompt_hash = load_prompt(root)
     cap = max_tokens
-    if cap is None and not is_unset(config.models_raw.get("extraction", {}).get("max_tokens")):
-        cap = int(config.role_settings("extraction").max_tokens)
+    if cap is None:
+        cap = config.extraction_output_cap()
     if live:
         if cap is None:
             raise ConfigError("extraction.max_tokens is TBD. Live gap evaluation is refused.")

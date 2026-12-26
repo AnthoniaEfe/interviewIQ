@@ -110,7 +110,10 @@ def _collect_config_blockers(config) -> list[str]:
     for role_key in ("generation", "extraction", "judge", "classifier"):
         block = config.models_raw.get(role_key) or {}
         for field in ("provider", "model", "temperature", "max_tokens"):
-            if is_unset(block.get(field)):
+            value = block.get(field)
+            if role_key == "extraction" and field == "max_tokens" and is_unset(value):
+                value = config.extraction_output_cap()
+            if is_unset(value):
                 blockers.append(f"models.{role_key}.{field} is TBD or missing")
         model = block.get("model")
         if not is_unset(model):

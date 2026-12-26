@@ -1,10 +1,6 @@
 # Pin exact model names; never use "latest". Confirm from official docs before filling.
 # generation, classifier, and judge max_tokens were calibrated in the Phase 1.2 live pilot on 2026-12-24.
-# extraction.max_tokens was first set from live profile pilot 20261224-121039-p2-profile-live
-# (ceil(1.5 * p95) = 2414). Caps 2414 and 4096 truncated long JDs. Live extraction finished at 8192
-# in 20261224-131735-p2-profile-live. Full-set JD output p95 is 3468.05; ceil(1.5 * p95) = 5203,
-# above the observed JD max 5093. The pin stays 8192 because gap calls reuse the extraction role
-# and gap-output length is still unmeasured.
+# extraction.max_tokens remains TBD.
 # Luna Chat Completions supports function calling only with reasoning_effort: none.
 generation:
   provider: openai
@@ -17,7 +13,7 @@ extraction:
   provider: openai
   model: gpt-6-luna
   temperature: 0.0
-  max_tokens: 8192
+  max_tokens: TBD
   reasoning_effort: none
 judge:
   provider: glm

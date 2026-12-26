@@ -13,3 +13,6 @@ max_human_annotation_rows: 50
 batch_size: 50
 # Phase 2.3 human gold labels are sampled from gold-dev only.
 annotation_split: dev
+# Phase 2 LLM extraction/gap output cap. Kept out of configs/models.yaml so the
+# Phase 1 baseline freeze hash of that file stays unchanged.
+llm_max_tokens: 8192

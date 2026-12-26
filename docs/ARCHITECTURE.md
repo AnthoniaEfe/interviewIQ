@@ -279,7 +279,7 @@ Statistics in `src/qgen/evaluation/stats.py`: paired t-test or Wilcoxon signed-r
 | `extraction.provider` | `openai` | Provider for profile extraction |
 | `extraction.model` | `gpt-6-luna` | Pinned extraction model |
 | `extraction.temperature` | `0.0` | Extraction temperature |
-| `extraction.max_tokens` | `8192` | Max output tokens for extraction and for gap-LLM calls, which reuse the extraction role |
+| `extraction.max_tokens` | `TBD` | Left unset so the Phase 1 freeze hash of `models.yaml` stays unchanged. Phase 2 reads `configs/extraction.yaml` `llm_max_tokens`. |
 | `extraction.reasoning_effort` | `none` | Required if extraction later uses Chat Completions function calling |
 | `judge.provider` | `glm` | Provider for LLM judging |
 | `judge.model` | `glm-5.3-flash` | Pinned judge model (must differ from the generator) |
@@ -492,6 +492,7 @@ Pool `max_tokens` is `ceil((generation_common.max_tokens / n_questions) * questi
 | `max_human_annotation_rows` | `50` | Gap-export copy of the shared human-task cap |
 | `batch_size` | `50` | Maximum rows per annotator packet; must not exceed the cap |
 | `annotation_split` | `dev` | Gold split sampled for the current human gap task |
+| `llm_max_tokens` | `8192` | Phase 2 LLM extraction and gap-LLM output cap. Used when `models.yaml` leaves `extraction.max_tokens` as TBD. |
 
 ### `configs/annotation.yaml`
 
@@ -509,7 +510,7 @@ Pool `max_tokens` is `ceil((generation_common.max_tokens / n_questions) * questi
 | `spotcheck_seed` | `42` | Seed for the spot-check sample |
 | `splits` | `[dev, test]` | Frozen pair splits whose documents are profiled |
 
-`configs/models.yaml` `extraction.max_tokens` is `8192`. Live profiling and live gap evaluation refuse to start if that cap is unset. The completing live profile run used this cap after 2414 and 4096 truncated long JDs. Full-set JD output p95 is 3468.05; `ceil(1.5 × p95) = 5203`, above the observed JD max 5093. The pin stays 8192 until gap-output length is measured, because gap calls reuse the extraction role.
+`configs/models.yaml` `extraction.max_tokens` stays `TBD` so the Phase 1 baseline freeze hash of that file is unchanged. The Phase 2 cap is `configs/extraction.yaml` `llm_max_tokens: 8192`. Live profiling and live gap evaluation refuse to start if that cap is unset. The completing live profile run used 8192 after 2414 and 4096 truncated long JDs. Full-set JD output p95 is 3468.05; `ceil(1.5 × p95) = 5203`, above the observed JD max 5093. The pin stays 8192 until gap-output length is measured, because gap calls reuse the extraction role.
 
 ### `configs/gap.yaml`
 
@@ -741,3 +742,5 @@ Treatment and generation ablation arms will be defined when the treatment pipeli
 - 2026-12-26: Added a browser page for gold gap annotation (`src/qgen/data/gap_labeler.html`, `scripts/export_gap_labeler.py`).
 - 2026-12-26: Refreshed the Phase 2.3 dry-run at `extraction.max_tokens=8192`. Live gold scoring was refused because adjudicated labels are absent. Processed JobFit texts already had 0 regex PII hits.
 - 2026-12-26: Capped human annotation tasks at 50 rows and rebuilt gap packets as a 50-row gold-dev sample (`configs/annotation.yaml`).
+- 2026-12-26: Restored the frozen `configs/models.yaml` hash and recorded the Phase 2 LLM cap as `configs/extraction.yaml` `llm_max_tokens`.
+- 2026-12-26: Restored frozen `configs/models.yaml` and moved the Phase 2 extraction cap to `configs/extraction.yaml` `llm_max_tokens`. Alternative: rewrite `BASELINE_FREEZE.json` after the Phase 2 `extraction.max_tokens=8192` edit, or leave CI failing. Reason: GitHub freeze verification failed because Phase 2 changed a hashed Phase 1 file. Generation, judge, and classifier pins were unchanged. RO impact: RO3.

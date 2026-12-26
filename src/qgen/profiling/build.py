@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from qgen.config import ConfigError, is_unset, load_config, load_yaml
+from qgen.config import ConfigError, load_config, load_yaml
 from qgen.data.annotations import load_extraction_config, require_chosen_extractor
 from qgen.data.pair_llm import load_pairs_with_llm_texts
 from qgen.extraction.hybrid import make_jobbert_hybrid
@@ -149,12 +149,12 @@ def build_profiles(
     jd_prompt, jd_prompt_hash = load_jd_prompt(root)
     config = load_config(root)
     cap = max_tokens
-    if cap is None and not is_unset(config.models_raw.get("extraction", {}).get("max_tokens")):
-        cap = int(config.role_settings("extraction").max_tokens)
+    if cap is None:
+        cap = config.extraction_output_cap()
     if live and cap is None:
         raise ConfigError(
-            "extraction.max_tokens is TBD. Set it in configs/models.yaml or pass --max-tokens "
-            "after a measured pilot. Live profiling is refused until then."
+            "extraction.max_tokens is TBD. Set configs/extraction.yaml llm_max_tokens "
+            "or pass --max-tokens after a measured pilot. Live profiling is refused until then."
         )
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     run_id = f"{stamp}-p2-profile-{'live' if live else 'dry'}"
@@ -216,7 +216,7 @@ def build_profiles(
                     overrides: dict[str, Any] = {"pair_id": cv_id}
                     if cap is not None:
                         overrides["max_tokens"] = cap
-                    elif is_unset(config.models_raw.get("extraction", {}).get("max_tokens")):
+                    elif cap is None:
                         # Count input tokens only; output cap is unknown.
                         from qgen.llm.tokens import count_chat_tokens
 
@@ -271,7 +271,7 @@ def build_profiles(
                     overrides = {"pair_id": jd_id}
                     if cap is not None:
                         overrides["max_tokens"] = cap
-                    elif is_unset(config.models_raw.get("extraction", {}).get("max_tokens")):
+                    elif cap is None:
                         from qgen.llm.tokens import count_chat_tokens
 
                         report["input_tokens"] += count_chat_tokens("gpt-6-luna", messages)
