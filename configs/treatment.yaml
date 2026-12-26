@@ -5,6 +5,12 @@ generation_common: configs/generation_common.yaml
 competencies: configs/competencies.yaml
 alpha: 2
 max_regen: 2
+# Final N-question fill. Shortfall order is regenerate that dimension, then
+# borrow a leftover from another dimension and log budget_shortfall.
+budget_shortfall:
+  order:
+    - regenerate
+    - borrow
 pool_variants:
   full:
     prompt: prompts/treatment_pool_v1.md
@@ -26,3 +32,57 @@ pool_variants:
     gap_aware: false
     budget: false
     raw_documents: true
+# Phase 2.7 selection. Winners stay TBD until cached dev pools exist and the
+# shortlisted configs are judged. The composite below was registered before
+# any selection scores were computed.
+selection:
+  selector: TBD
+  lambda: TBD
+  weight_set: TBD
+  enforce_budget: true
+  pool_variant: nogap
+  seed: 42
+  shortlist: 5
+  judge_pairs: 40
+  lambda_grid: [0.5, 0.6, 0.7, 0.8, 0.9]
+  priority_weight_sets:
+    uniform:
+      dimensions:
+        technical: 1.0
+        behavioural: 1.0
+        situational: 1.0
+        cultural_motivational: 1.0
+        role_specific: 1.0
+      gap: {STRENGTH: 1.0, PARTIAL: 1.0, GAP: 1.0}
+      requirement: {must: 1.0, nice: 1.0}
+    quota:
+      dimensions:
+        technical: 1.0
+        behavioural: 1.2
+        situational: 1.2
+        cultural_motivational: 1.5
+        role_specific: 1.2
+      gap: {STRENGTH: 1.0, PARTIAL: 1.0, GAP: 1.0}
+      requirement: {must: 1.0, nice: 1.0}
+    gap_first:
+      dimensions:
+        technical: 1.0
+        behavioural: 1.0
+        situational: 1.0
+        cultural_motivational: 1.0
+        role_specific: 1.0
+      gap: {STRENGTH: 0.4, PARTIAL: 0.7, GAP: 1.0}
+      requirement: {must: 1.0, nice: 1.0}
+    must_first:
+      dimensions:
+        technical: 1.0
+        behavioural: 1.0
+        situational: 1.0
+        cultural_motivational: 1.0
+        role_specific: 1.0
+      gap: {STRENGTH: 1.0, PARTIAL: 1.0, GAP: 1.0}
+      requirement: {must: 1.0, nice: 0.5}
+  composite:
+    automatic: relevance_mean + coverage_fraction - redundancy_tau_0.8 - l1/(2N)
+    judge: relevance/5 + (5-set_redundancy)/5 + coverage_fraction
+    maximize: true

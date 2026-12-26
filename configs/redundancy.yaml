@@ -1,0 +1,21 @@
+# Phase 2.6 redundancy calibration and filter. Serves: RO2, RO4-ii.
+# Threshold numbers stay TBD until human labels are imported and fitted.
+# The treatment filter uses embeddings.filter_model. Evaluation metrics keep
+# embeddings.eval_model so the same encoder is not used for both.
+
+filter_model_key: embeddings.filter_model
+mode: adaptive
+shrinkage_k: 10
+calibration_pairs: 300
+# Human labelling is capped by configs/annotation.yaml.
+human_export_rows: 50
+double_label_rows: 50
+seed: 42
+bootstrap_draws: 10000
+bootstrap_seed: 42
+# Band edges for stratified sampling. Scores are hidden from annotators.
+cosine_bands: [0.50, 0.70, 0.80, 0.90]
+# Gap method is unselected, so calibration pools use the budgeted nogap variant.
+pool_variant: nogap
+pool_split: dev
+pool_repeat_id: 1

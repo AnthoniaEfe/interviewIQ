@@ -92,6 +92,17 @@ Procedure:
 
 Hypothesis, not a selection shortcut: the hybrid method is expected to be competitive, but it wins only if the rule selects it.
 
+## Selection tuning (Phase 2.7)
+
+Selectors are tuned on cached development pools only. Test pairs are not used. The selector grid is greedy budget fill, plain MMR at λ ∈ {0.5, 0.6, 0.7, 0.8, 0.9}, and competency-weighted MMR at those five λ values with the four priority-weight sets in `configs/treatment.yaml` (`uniform`, `quota`, `gap_first`, `must_first`). Automatic metrics for the shortlist use `embeddings.filter_model`. The top five cells by the automatic composite below are then judged on a seeded 40-pair development subset (`seed=42`) with role `judge`. Judge scoring is dry-run first and needs approval before a live call.
+
+Registered composites, maximised:
+
+- automatic: `0.5 * (relevance_jd + relevance_cv) + coverage_fraction - redundancy_tau_0.8 - l1_budget_deviation / (2N)`
+- judge: `mean_relevance / 5 + (5 - set_redundancy) / 5 + coverage_fraction`
+
+If judge composites tie, the higher automatic composite wins, then selector name, then λ, then weight-set name. The winning selector, λ, and weight set are written to `configs/treatment.yaml` only after those judge scores exist. Until then those three fields stay `TBD`. This rule was registered before any selection scores were computed.
+
 ## Primary and secondary comparisons (Phase 3)
 
 Human ratings are primary. GLM-5.3-Flash scores are secondary and must be validated against humans.
@@ -115,3 +126,5 @@ Report USD, tokens, cost per question set, and overhead of extraction, gap, pool
 Any change to this protocol after registration is a dated deviation in `docs/ARCHITECTURE.md`. Gold labels, once adjudicated, are not edited to favour a method.
 
 - 2026-12-26: Human annotation tasks are capped at 50 rows. Phase 2.3 gold-dev scoring uses a seeded 50-requirement sample from the 40 gold-dev pairs, labelled by both annotators. The earlier plan to label every requirement on 40 dev-gold and 60 test-gold pairs is replaced for human work. Test-gold, if labelled later, is a separate task of at most 50 rows. This change was made before any gold labels existed.
+- 2026-12-26: Phase 2.6 redundancy calibration still draws an internal stratified sample of about 300 same-dimension question pairs. Human labelling of that sample is capped at 50 rows, labelled by both annotators. Thresholds remain TBD until those labels exist. This change was made before any redundancy labels existed.
+- 2026-12-26: Phase 2.7 selection composites, the λ grid, and the four priority-weight sets were registered before any selector scores existed. Winners stay TBD until cached development pools exist and the shortlisted cells are judged.

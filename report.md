@@ -208,6 +208,20 @@ A *candidate pool* is a larger set of generated questions than the final intervi
 
 The treatment prompt uses compact CV and JD profile fields plus gap-matrix evidence snippets. It does not receive the full CV or JD text. Three ablation switches reuse the same generator: `nogap` keeps the budget and drops gap labels, `nobudget` keeps the gap matrix and drops dimension quotas, and `instructed` reuses `prompts/baseline_instructed_v1.md` with N replaced by M. Invalid JSON is retried. A budgeted pool regenerates only under-filled dimensions, at most twice, and logs any remaining shortfall. No live pool was generated in this step, so parse rates and pool cost remain TBD.
 
+### 4.17 Competency budget (Phase 2.5)
+
+A *competency budget* is the target number of final questions in each of the five interview dimensions. The default quotas are 3 technical, 2 behavioural, 2 situational, 1 cultural/motivational, and 2 role-specific, which sum to the shared set size N=10. The budget layer groups a labelled candidate pool by dimension and then fills those quotas. If a dimension is still short, the recorded order is to regenerate that dimension, then to borrow the highest-scoring unused leftover from another dimension that has already met its own quota. Each borrow or remaining gap is logged as `budget_shortfall`. A borrowed question keeps its original competency label so later coverage scores are not rewritten. This step made no language-model calls, so live budget-compliance rates remain TBD.
+
+### 4.18 Redundancy filter and threshold calibration (Phase 2.6)
+
+*Semantic redundancy* means two questions are so similar that asking both would add little new interview evidence. Similarity is cosine similarity of sentence embeddings from `embeddings.filter_model`. The treatment filter rejects a candidate when its maximum similarity to any already accepted question is strictly greater than a threshold. The fixed mode uses one global tau. The adaptive mode uses the tau of the candidate's own competency dimension. Those numbers are fitted only after human labels exist: the global tau maximises F1, and each dimension tau is shrunk toward the global value by `w = n_d / (n_d + k)` with `k = 10`. Calibration sampling draws same-dimension pairs from development pools, stratified by dimension and hidden cosine band. The internal sample size is 300. The human labelling task is capped at 50 rows and is double-labelled. Annotators do not see scores or arm names. Development pools were not generated in this step. Dry-run `20261226-100612-p2-pool-nogap-dry` estimated 100 first-pass `nogap` pool calls for the 100 development pairs, with an upper bound of $0.2503155 if every pool regenerates twice. Fitted thresholds, kappa, and precision/recall remain TBD.
+
+### 4.19 Competency-weighted selection (Phase 2.7)
+
+A *selector* chooses the final N questions from a labelled candidate pool. *Relevance* is the mean cosine similarity of a question embedding to the job-description embedding and the CV embedding. *Maximal Marginal Relevance (MMR)* scores a candidate as `lambda * relevance - (1 - lambda) * max similarity to questions already selected`. A higher lambda favours relevance; a lower lambda favours diversity. *Competency-weighted MMR* multiplies the relevance term by a configured weight for the question's competency dimension, and, when present, its gap label and requirement priority. Greedy budget fill takes the most relevant remaining questions in each quota. Ties break by higher score, higher relevance, earlier pool position, then question identifier. Each candidate is logged with its score components and the reason it was selected or rejected.
+
+Selector tuning uses only cached development pools. The registered grid is greedy budget fill, plain MMR at lambda in {0.5, 0.6, 0.7, 0.8, 0.9}, and competency-weighted MMR at those lambda values with four priority-weight sets. Automatic metrics for the shortlist use `embeddings.filter_model`. The automatic composite is `0.5 * (relevance_jd + relevance_cv) + coverage_fraction - redundancy_tau_0.8 - l1_budget_deviation / (2N)`. The top five cells are judged on a seeded 40-pair development subset. The judge composite is `mean_relevance / 5 + (5 - set_redundancy) / 5 + coverage_fraction`. Both composites were registered before any selection scores were computed. Cached development pools are not yet present, so lambda, weights, the chosen selector, shortlist scores, and judge costs remain TBD.
+
 ## 5. Implementation
 
 ### 5.1 Shared LLM wrapper (Phase 0.1)
@@ -267,6 +281,17 @@ The placeholders `{jd_text_llm}` and `{cv_text_llm}` are filled from the sidecar
 
 `scripts/eval_gap.py` refuses `--split test` and JobFit test. Dry-run is the default. Requirement spans from the recorded JobBERT hybrid extractor are cached under `data/interim/gap_spans/`. Gold requirement identifiers use the same pair-level scheme as the annotation packets. Live scoring writes per-class metrics, confusion matrices, grid logs, and JobFit comparison tables under `experiments/<run_id>/`. Method selection reads a YAML `selection_rule` block from `docs/preregistration_phase2.md` and writes the winner into `configs/gap.yaml` only after that live scoring. Unit tests cover the test-split refusal, synthetic gold metrics, the 30-cell cap, default fit scores, JobFit MAE, and the selection helper.
 
+### 5.13 Competency budget (Phase 2.5)
+
+`src/qgen/diversity/budget.py` loads quotas through `configs/treatment.yaml` and rejects a budget that misses a dimension or does not sum to N. `allocate` returns ranked candidate lists for each dimension. `apply_budget` fills the quotas, accepts an optional regenerator callback, borrows leftovers only after regeneration, and writes a compliance report. Unit tests cover exact quotas, the regenerate path, the borrow path, an unfilled shortfall, and invalid budgets. No live pool was filled in this step.
+
+### 5.14 Redundancy filter and calibration (Phase 2.6)
+
+`src/qgen/diversity/redundancy.py` caches local filter-model embeddings, computes pairwise cosine similarity, and applies the fixed or adaptive rejection rule. `scripts/make_redundancy_calibration.py` dry-runs development pool generation, and writes a blinded calibration task only after those pools exist. `scripts/import_redundancy_labels.py` checks completed packets. `scripts/fit_thresholds.py` writes `configs/thresholds.yaml` with the source hash and sample sizes. Unit tests use fixture vectors with known similarities. Live pool generation was not started.
+
+### 5.15 Question selectors (Phase 2.7)
+
+`src/qgen/diversity/mmr.py` implements the MMR score and the priority-weight product. `src/qgen/diversity/select.py` implements `GreedyBudget`, `MMR`, and `CompetencyWeightedMMR` behind one `Selector` interface. Weights, the lambda grid, and the registered composites live in `configs/treatment.yaml`. `scripts/tune_selection.py` refuses the test split and refuses to run when cached development pools are missing. Judge scoring of the shortlist is dry-run by default and needs `--live --approved`. Winners are written to `configs/treatment.yaml` only after those judge scores exist. Unit tests cover a hand-built MMR similarity matrix, quota enforcement, deterministic tie-breaking, and a constructed example where weighted and plain MMR choose different first questions. The selected selector, lambda, and weight set remain TBD.
 
 ## 6. Results
 

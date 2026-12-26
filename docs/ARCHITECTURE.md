@@ -4,7 +4,7 @@
 
 ## Overview
 
-This repository implements a controlled experiment on interview-question generation. A *pipeline* is the sequence of steps that turns a CV and a job description into a scored question set. Phase 0 implements shared infrastructure (config loading and a single LLM wrapper), read-only download and loading of the source datasets, deterministic Djinni filtering plus anonymisation, reusable preprocessing utilities, SkillSpan conversion, JobFit-JevBench pair joining, frozen Djinni CV–JD pairs, SkillSpan extractors, blinded gap-annotation packet tooling with a 50-row human-task cap, and the metric, statistic, and competency-classifier code used later for RO2/RO3. Phase 1 froze the two baseline arms. Phase 2 currently extracts CV/JD profiles, implements gap methods plus a dry-run evaluator, and builds gap-aware candidate pools. Diversity filtering, final selection, and human evaluation remain later steps. Every paid model call must go through `LLMClient.complete` so cost and cache behaviour stay identical across arms.
+This repository implements a controlled experiment on interview-question generation. A *pipeline* is the sequence of steps that turns a CV and a job description into a scored question set. Phase 0 implements shared infrastructure (config loading and a single LLM wrapper), read-only download and loading of the source datasets, deterministic Djinni filtering plus anonymisation, reusable preprocessing utilities, SkillSpan conversion, JobFit-JevBench pair joining, frozen Djinni CV–JD pairs, SkillSpan extractors, blinded gap-annotation packet tooling with a 50-row human-task cap, and the metric, statistic, and competency-classifier code used later for RO2/RO3. Phase 1 froze the two baseline arms. Phase 2 currently extracts CV/JD profiles, implements gap methods plus a dry-run evaluator, builds gap-aware candidate pools, fills a competency budget from those pools, implements a redundancy filter, and implements greedy, plain-MMR, and competency-weighted MMR selectors. Threshold fitting, selector tuning on cached pools, and human evaluation remain later steps. Every paid model call must go through `LLMClient.complete` so cost and cache behaviour stay identical across arms.
 
 A *dry run* counts tokens and estimates USD without calling a provider. A *cache* stores a previous answer keyed by model, decoding parameters (including `top_p`, `reasoning_effort`, JSON mode, and thinking), and a hash of the prompt, so an identical request is not paid for twice.
 
@@ -31,7 +31,9 @@ flowchart LR
   JD[JD] --> PROF
   PROF -.-> GAP[gap matrix]
   GAP -.-> POOL[candidate pools]
-  POOL -.-> GEN[question selection - later]
+  POOL -.-> BUDGET[competency budget]
+  BUDGET -.-> RED[redundancy filter]
+  RED -.-> GEN[greedy / MMR / CW-MMR]
   GEN -.-> WRAP
 ```
 
@@ -116,6 +118,17 @@ flowchart LR
 | `src/qgen/pipeline/baseline.py` | `BaselineGenerator.generate(pair, arm, repeat_id)` for both baseline arms | RO3 | cleaned pair texts, baseline configs, `LLMClient` | `QuestionSet` | N |
 | `src/qgen/prompting/gap_prompt.py` | Build compact treatment, nogap, nobudget, and instructed pool prompts | RO1, RO2 | profiles, gap matrix, pool variant, requested counts | chat messages and prompt hash | N |
 | `src/qgen/generation/pool.py` | Generate a candidate pool, validate JSON and quotas, regenerate only short dimensions | RO1, RO2 | profiles or cleaned texts, `generation_common.yaml`, `treatment.yaml`, `LLMClient` | `CandidatePool`, token estimate, `pool_shortfalls.jsonl` | N |
+| `src/qgen/diversity/budget.py` | Validate competency quotas, group pool candidates, fill N slots, and log shortfalls | RO2 | labelled pool, `configs/treatment.yaml`, optional regenerator | per-dimension lists, selected questions, compliance report, `budget_shortfall` logs | N |
+| `src/qgen/diversity/redundancy.py` | Cache filter-model embeddings, compute pairwise cosine, and reject candidates above a fixed or adaptive threshold | RO2, RO4 | questions, `configs/thresholds.yaml`, `embeddings.filter_model` | kept/rejected questions and similarity decisions | Y |
+| `src/qgen/diversity/calibration.py` | Sample same-dimension calibration pairs, import labels, and fit thresholds | RO2, RO4 | development pools, human labels, `configs/redundancy.yaml` | blinded packets, fitted thresholds, kappa, precision/recall table | N |
+| `src/qgen/diversity/mmr.py` | Maximal Marginal Relevance score and candidate priority weights | RO2, RO4 | relevance, max similarity, lambda, weights | MMR score | Y |
+| `src/qgen/diversity/select.py` | `Selector` interface: greedy budget fill, plain MMR, and competency-weighted MMR | RO2, RO4 | labelled pool, embeddings, budget, `configs/treatment.yaml` | N selected questions and a per-question selection log | Y |
+| `src/qgen/diversity/tune.py` | Offline selector grid, automatic composite, shortlist, and judge composite | RO2, RO4 | cached dev pools, `embeddings.filter_model`, judge scores | shortlist and winner | N |
+| `scripts/tune_selection.py` | Tune selectors on cached development pools; judge shortlist after approval | RO2, RO4 | `--split dev`, optional `--live --approved` | `experiments/<run_id>/tune_selection.json`, winners in `treatment.yaml` after judging | N |
+| `src/qgen/generation/dev_pools.py` | Dry-run or approved live generation of development pools | RO2 | frozen dev pairs, cached profiles, pool generator | `data/processed/pools/<variant>/`, dry-run estimate | N |
+| `scripts/make_redundancy_calibration.py` | Estimate or generate dev pools, then export a blinded calibration task | RO2, RO4 | `--split dev`, optional `--live --approved` | calibration sample and 50-row A/B CSVs | N |
+| `scripts/import_redundancy_labels.py` | Validate completed redundancy packets | RO2, RO4 | annotator CSVs | `labels.parquet`, agreed labels | N |
+| `scripts/fit_thresholds.py` | Fit global and adaptive tau from labelled calibration pairs | RO2, RO4 | adjudicated labels + sample scores | `configs/thresholds.yaml` | N |
 | `src/qgen/pipeline/pilot_baseline.py` | Phase 1.2 baseline runner, dry-run estimates, and calibration report | RO3 | frozen pairs, pilot config, draft classifier and judge prompts | baseline question sets, calibration report | N |
 | `scripts/run_baseline.py` | CLI for baseline generation on a split | RO3 | `--split`, `--limit`, `--pairs-file`, `--arm`, `--repeat-id`, `--seed`, `--run-name`, `--dry-run` | `experiments/<run_id>/question_sets.jsonl` | N |
 | `scripts/analyze_nondeterminism.py` | Per-metric mean, SD and ICC across repeats; exact and cosine set-overlap; coefficient of variation of question count and length | RO3, RO4 | repeat question sets, optional metric files, `embeddings.eval_model` | `experiments/<run_id>/analysis/nondeterminism.csv`, five-line summary | N |
@@ -256,11 +269,25 @@ These definitions live only in `src/qgen/evaluation/metrics.py`.
 
 Statistics in `src/qgen/evaluation/stats.py`: paired t-test or Wilcoxon signed-rank; Cohen's d or rank-biserial r; seeded bootstrap 95% CIs with at least 10,000 draws; Holm-Bonferroni across the primary metrics.
 
-`CandidateProfile`, `JobProfile`, and `GapMatrix` are defined above. Later contracts (`CompetencyBudget`, `EvaluationRecord`) remain TBD. `QuestionSet` is defined under Variants.
+`CandidateProfile`, `JobProfile`, and `GapMatrix` are defined above. `EvaluationRecord` remains TBD. `QuestionSet` is defined under Variants.
+
+**CompetencyBudget** (`src/qgen/diversity/budget.py`): `quotas, n_questions, dimensions, shortfall_order`. `quotas` maps each of `technical`, `behavioural`, `situational`, `cultural_motivational`, and `role_specific` to a non-negative integer. Those integers must sum to `generation_common.n_questions`. `shortfall_order` is `[regenerate, borrow]`.
+
+**BudgetQuestion**: `question_id, text, dimension, score, pool_index, assigned_dimension, borrowed, regenerated`. `dimension` is the original competency label. `assigned_dimension` is the budget slot the question fills, which can differ after a borrow.
+
+**BudgetFill**: `selected, leftovers, shortfalls, report, allocated`. The compliance `report` stores `n_questions, n_selected, quotas, assigned_counts, original_dimension_counts, shortfalls, l1_deviation, borrowed, regenerated, compliant, budget_shortfall_events`.
 
 **PoolQuestion**: `text, dimension`. `dimension` is one of the five competency names, or null for the instructed pool variant.
 
 **CandidatePool** (`experiments/<run_id>/` in later runs): `pair_id, variant, repeat_id, questions[], requested, counts, shortfalls, prompt_hash, max_tokens, status, error, attempts, usage`. `variant` is `full|nogap|nobudget|instructed`. A *candidate pool* is a larger set of questions than the final N-question interview set.
+
+**SelectionLogRow**: `question_id, text, dimension, pool_index, relevance, weight, max_similarity, score, selected, reason`. `reason` is `quota_fill`, `quota_full`, `mmr_select`, `lower_mmr`, or `not_reached`.
+
+**SelectionResult**: `selected, log, selector, lambda_, weight_set, enforce_budget`.
+
+**RedundancyThresholds** (`configs/thresholds.yaml`): `status, global_tau, adaptive, shrinkage_k, source_hash, n_labels, n_double, kappa`. `adaptive` maps each competency dimension to a shrunk threshold. Values stay TBD until `scripts/fit_thresholds.py` writes them.
+
+**RedundancyCalibrationItem**: human packets expose only `item_id, question_a, question_b, label`. The internal sample also stores `cosine, dimension, band`. Allowed labels are `redundant` and `not_redundant`.
 
 **BaselineSummary** (`experiments/<run_id>/analysis/summary.json`): `run_id, source_runs, bootstrap_draws, bootstrap_seed, hypothesis_tests, metrics, failure_counts, cost_totals, nondeterminism, nondeterminism_source, notes`. Each `metrics` row is `scope, group, metric, comparison, n_pairs, mean, sd, median, iqr, ci_low, ci_high, n_bootstrap`. Missing metric values are stored as `null` in JSON and `TBD` in `analysis/tables/baseline_summary.csv`.
 
@@ -421,12 +448,56 @@ Step B caps were approved and applied on 2026-12-23.
 | `competencies` | `configs/competencies.yaml` | Source of the five dimension quotas |
 | `alpha` | `2` | Pool multiplier. Budgeted M per dimension is `alpha * quota` |
 | `max_regen` | `2` | Maximum regeneration calls after the first pool call |
+| `budget_shortfall.order` | `[regenerate, borrow]` | Final-set shortfall order: regenerate the short dimension, then borrow a leftover |
 | `pool_variants.full` | gap-aware, budgeted | Treatment pool prompt `prompts/treatment_pool_v1.md` |
 | `pool_variants.nogap` | budget only | Generic prompt `prompts/treatment_nogap_v1.md` |
 | `pool_variants.nobudget` | gap-aware, no quotas | Same treatment prompt, no dimension counts |
 | `pool_variants.instructed` | raw documents | Frozen `prompts/baseline_instructed_v1.md` asking for M questions |
+| `selection.selector` | `TBD` | Chosen selector after judged development tuning |
+| `selection.lambda` | `TBD` | MMR trade-off; higher values favour relevance |
+| `selection.weight_set` | `TBD` | Named priority-weight set for competency-weighted MMR |
+| `selection.enforce_budget` | `true` | Keep competency quotas during selection |
+| `selection.pool_variant` | `nogap` | Cached pool used for tuning while the gap method is unselected |
+| `selection.seed` | `42` | Seed for the 40-pair judge subset |
+| `selection.shortlist` | `5` | Cells kept after the automatic composite |
+| `selection.judge_pairs` | `40` | Development pairs sent to the judge |
+| `selection.lambda_grid` | `[0.5, 0.6, 0.7, 0.8, 0.9]` | Registered MMR lambda search |
+| `selection.priority_weight_sets` | four named sets | `uniform`, `quota`, `gap_first`, `must_first` |
+| `selection.composite.automatic` | relevance + coverage - redundancy - L1 | Shortlist score on `filter_model` metrics |
+| `selection.composite.judge` | relevance + redundancy + coverage | Winner score after GLM judging |
 
 Pool `max_tokens` is `ceil((generation_common.max_tokens / n_questions) * questions_requested_in_this_call)`. Model, reasoning effort, and temperature are not overridden.
+
+### `configs/redundancy.yaml`
+
+| key | default | controls |
+|---|---|---|
+| `filter_model_key` | `embeddings.filter_model` | Encoder used by the treatment filter |
+| `mode` | `adaptive` | Default filter mode; `fixed` is the ablation |
+| `shrinkage_k` | `10` | Shrinkage strength `w = n_d / (n_d + k)` toward the global tau |
+| `calibration_pairs` | `300` | Internal stratified calibration sample size |
+| `human_export_rows` | `50` | Human labelling rows, also capped by `annotation.yaml` |
+| `double_label_rows` | `50` | Rows labelled by both annotators |
+| `seed` | `42` | Calibration sample seed |
+| `bootstrap_draws` | `10000` | Bootstrap draws for each tau |
+| `bootstrap_seed` | `42` | Bootstrap seed |
+| `cosine_bands` | `[0.50, 0.70, 0.80, 0.90]` | Hidden sampling bands |
+| `pool_variant` | `nogap` | Development pool variant used while the gap method is unselected |
+| `pool_split` | `dev` | Calibration split; test is refused |
+| `pool_repeat_id` | `1` | Repeat id for calibration pool generation |
+
+### `configs/thresholds.yaml`
+
+| key | default | controls |
+|---|---|---|
+| `status` | `TBD` | `fitted` only after human labels are imported |
+| `global_tau` | `TBD` | Max-F1 global threshold |
+| `adaptive` | `TBD` | Per-dimension shrunk thresholds |
+| `shrinkage_k` | `10` | Copied from `redundancy.yaml` at fit time |
+| `source_hash` | `TBD` | SHA-256 of the imported label file |
+| `n_labels` | `0` | Labelled calibration rows used for fitting |
+| `n_double` | `0` | Double-labelled rows used for kappa |
+| `kappa` | `TBD` | Cohen's kappa on the double-labelled rows |
 
 ### `configs/pilot_baseline.yaml`
 
@@ -607,6 +678,12 @@ Phase 2.4 pool variants, selected in `configs/treatment.yaml`:
 - `nobudget`: gap-aware prompt without dimension quotas.
 - `instructed`: frozen instructed baseline prompt asking for M questions from the cleaned CV and JD.
 
+Phase 2.7 selectors, all behind `Selector`:
+
+- `greedy_budget`: fill each competency quota with the highest-relevance remaining questions. *Relevance* is the mean cosine similarity of a question embedding to the JD and CV embeddings.
+- `mmr`: plain Maximal Marginal Relevance. *MMR* scores `lambda * relevance - (1 - lambda) * max_similarity_to_selected`, trading relevance against similarity to questions already chosen.
+- `competency_weighted_mmr`: the same MMR score, with relevance multiplied by the configured dimension, gap, and requirement-priority weights.
+
 Phase 2.2 gap-method variants, all behind `GapComputer`:
 
 - `lexical`: TF-IDF cosine of each requirement against CV sentences.
@@ -743,4 +820,10 @@ Treatment and generation ablation arms will be defined when the treatment pipeli
 - 2026-12-26: Refreshed the Phase 2.3 dry-run at `extraction.max_tokens=8192`. Live gold scoring was refused because adjudicated labels are absent. Processed JobFit texts already had 0 regex PII hits.
 - 2026-12-26: Capped human annotation tasks at 50 rows and rebuilt gap packets as a 50-row gold-dev sample (`configs/annotation.yaml`).
 - 2026-12-26: Restored the frozen `configs/models.yaml` hash and recorded the Phase 2 LLM cap as `configs/extraction.yaml` `llm_max_tokens`.
+- 2026-12-26: Added the Phase 2.5 competency-budget layer (`src/qgen/diversity/budget.py`, `configs/treatment.yaml` `budget_shortfall`).
+- 2026-12-26: Added the Phase 2.6 redundancy filter, calibration scripts, and TBD `configs/thresholds.yaml`. Dry-run `20261226-100612-p2-pool-nogap-dry` estimated development `nogap` pools. Thresholds remain TBD.
+- 2026-12-26: Added Phase 2.7 selectors (`src/qgen/diversity/{mmr,select,tune}.py`, `scripts/tune_selection.py`). Winners remain TBD because cached development pools are absent.
 - 2026-12-26: Restored frozen `configs/models.yaml` and moved the Phase 2 extraction cap to `configs/extraction.yaml` `llm_max_tokens`. Alternative: rewrite `BASELINE_FREEZE.json` after the Phase 2 `extraction.max_tokens=8192` edit, or leave CI failing. Reason: GitHub freeze verification failed because Phase 2 changed a hashed Phase 1 file. Generation, judge, and classifier pins were unchanged. RO impact: RO3.
+- 2026-12-26: Added `src/qgen/diversity/budget.py` and `configs/treatment.yaml` `budget_shortfall.order`. Quotas still come from `configs/competencies.yaml` via `treatment.yaml`. Alternative: keep final-set fill inside `generation/pool.py`, or relabel borrowed questions. Reason: Phase 2.5 needs an offline, ablation-friendly budget layer that never calls an LLM. Borrowed questions keep their original competency label so coverage metrics are not inflated. RO impact: RO2.
+- 2026-12-26: Redundancy thresholds are not yet derived from labels. The fitting rule is recorded before any calibration labels exist: global tau maximises F1 on labelled same-dimension pairs; each dimension tau is shrunk toward that global value with `w = n_d / (n_d + k)` and `k=10`; a candidate is rejected when its max similarity to an accepted question is strictly greater than tau for its own dimension (adaptive) or the global tau (fixed). Alternative: use `>=`, fit thresholds on unlabelled cosine quantiles, or export 300 human rows. Reason: labels do not exist yet, the 50-row human cap still applies, and inventing tau would be an unmeasured result. Calibration pools currently use the `nogap` variant because the gap method is unselected. RO impact: RO2, RO4-ii.
+- 2026-12-26: MMR relevance is the mean cosine of a question to the JD and CV embeddings. The score is `lambda * weight * relevance - (1 - lambda) * max_similarity_to_selected`. Ties break by higher score, higher relevance, earlier pool index, then question id. The registered automatic composite shortlists five cells; the judge composite then chooses the winner on 40 development pairs. Alternative: tune lambda on the test split, or pick the winner from automatic metrics alone. Reason: Phase 2.7 requires development-only tuning, a dry-run judge estimate before paid judging, and a pre-registered composite. Tuning currently expects `nogap` pools because the gap method is unselected. RO impact: RO2, RO4-iii.
