@@ -1,0 +1,13 @@
+name: abl_gap_llm
+gap_method: llm
+gap_aware: true
+budget: true
+filter: true
+filter_mode: adaptive
+selection: competency_weighted_mmr
+weight_set: selected
+enforce_budget: true
+pool_variant: full
+pool_id: full_llm
+classify_unlabelled: false
+raw_documents: false

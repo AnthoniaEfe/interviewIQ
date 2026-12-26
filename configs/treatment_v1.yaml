@@ -1,0 +1,22 @@
+# Phase 2.8 treatment spec. Serves: RO1-RO4.
+# Status stays incomplete until the live pilot, gap method, thresholds, and
+# selector winners are recorded. Test runs must not start while status is incomplete.
+name: treatment_v1
+status: incomplete
+generation_common: configs/generation_common.yaml
+treatment: configs/treatment.yaml
+gap: configs/gap.yaml
+thresholds: configs/thresholds.yaml
+competencies: configs/competencies.yaml
+arms_dir: configs/arms
+pilot:
+  split: dev
+  limit: 10
+  arms:
+    - treatment_full
+    - instructed_plus_filter
+freeze:
+  require_live_pilot: true
+  require_chosen_gap_method: true
+  require_fitted_thresholds: true
+  require_selection_winners: true

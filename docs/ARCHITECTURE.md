@@ -4,7 +4,7 @@
 
 ## Overview
 
-This repository implements a controlled experiment on interview-question generation. A *pipeline* is the sequence of steps that turns a CV and a job description into a scored question set. Phase 0 implements shared infrastructure (config loading and a single LLM wrapper), read-only download and loading of the source datasets, deterministic Djinni filtering plus anonymisation, reusable preprocessing utilities, SkillSpan conversion, JobFit-JevBench pair joining, frozen Djinni CV–JD pairs, SkillSpan extractors, blinded gap-annotation packet tooling with a 50-row human-task cap, and the metric, statistic, and competency-classifier code used later for RO2/RO3. Phase 1 froze the two baseline arms. Phase 2 currently extracts CV/JD profiles, implements gap methods plus a dry-run evaluator, builds gap-aware candidate pools, fills a competency budget from those pools, implements a redundancy filter, and implements greedy, plain-MMR, and competency-weighted MMR selectors. Threshold fitting, selector tuning on cached pools, and human evaluation remain later steps. Every paid model call must go through `LLMClient.complete` so cost and cache behaviour stay identical across arms.
+This repository implements a controlled experiment on interview-question generation. A *pipeline* is the sequence of steps that turns a CV and a job description into a scored question set. Phase 0 implements shared infrastructure (config loading and a single LLM wrapper), read-only download and loading of the source datasets, deterministic Djinni filtering plus anonymisation, reusable preprocessing utilities, SkillSpan conversion, JobFit-JevBench pair joining, frozen Djinni CV–JD pairs, SkillSpan extractors, blinded gap-annotation packet tooling with a 50-row human-task cap, and the metric, statistic, and competency-classifier code used later for RO2/RO3. Phase 1 froze the two baseline arms. Phase 2 currently extracts CV/JD profiles, implements gap methods plus a dry-run evaluator, builds gap-aware candidate pools, fills a competency budget from those pools, implements a redundancy filter, implements greedy, plain-MMR, and competency-weighted MMR selectors, and wires those stages into a treatment pipeline with arm configs. Threshold fitting, selector tuning, the live development pilot, and human evaluation remain later steps. Every paid model call must go through `LLMClient.complete` so cost and cache behaviour stay identical across arms.
 
 A *dry run* counts tokens and estimates USD without calling a provider. A *cache* stores a previous answer keyed by model, decoding parameters (including `top_p`, `reasoning_effort`, JSON mode, and thinking), and a hash of the prompt, so an identical request is not paid for twice.
 
@@ -131,6 +131,10 @@ flowchart LR
 | `scripts/fit_thresholds.py` | Fit global and adaptive tau from labelled calibration pairs | RO2, RO4 | adjudicated labels + sample scores | `configs/thresholds.yaml` | N |
 | `src/qgen/pipeline/pilot_baseline.py` | Phase 1.2 baseline runner, dry-run estimates, and calibration report | RO3 | frozen pairs, pilot config, draft classifier and judge prompts | baseline question sets, calibration report | N |
 | `scripts/run_baseline.py` | CLI for baseline generation on a split | RO3 | `--split`, `--limit`, `--pairs-file`, `--arm`, `--repeat-id`, `--seed`, `--run-name`, `--dry-run` | `experiments/<run_id>/question_sets.jsonl` | N |
+| `src/qgen/pipeline/treatment.py` | Profiles, gap matrix, pool, budget, filter, and selection for one arm | RO1-RO4 | pair, arm config, cached profiles, `LLMClient` | `TreatmentQuestionSet` with provenance | N |
+| `scripts/run_treatment.py` | CLI for treatment generation; dry-run by default | RO1-RO4 | `--arm`, `--split`, `--limit`, `--repeat-id`, `--dry-run`, `--run-name` | `experiments/<run_id>/question_sets.jsonl` | N |
+| `src/qgen/pipeline/treatment_freeze.py` | Hash treatment_v1 configs, arm files, and prompts | RO3 | `configs/treatment_v1.yaml`, arms, prompts | `configs/treatment_v1.freeze.json` | N |
+| `scripts/freeze_treatment_v1.py` | Write the Phase 2.8 spec freeze | RO3 | optional live pilot run id | `configs/treatment_v1.freeze.json` | N |
 | `scripts/analyze_nondeterminism.py` | Per-metric mean, SD and ICC across repeats; exact and cosine set-overlap; coefficient of variation of question count and length | RO3, RO4 | repeat question sets, optional metric files, `embeddings.eval_model` | `experiments/<run_id>/analysis/nondeterminism.csv`, five-line summary | N |
 | `scripts/calibrate_pilot.py` | Phase 1.2 pilot calibration on dev pairs | RO3 | `configs/pilot_baseline.yaml` | `docs/pilot_baseline.md` | N |
 | `scripts/pilot_p0.py` | Phase 0 cost-logger pilot on ≤10 dev pairs; dry-run by default | RO3 | frozen dev pairs, draft and classifier prompts | `experiments/<run_id>/` snapshot, logs, metrics | N |
@@ -284,6 +288,8 @@ Statistics in `src/qgen/evaluation/stats.py`: paired t-test or Wilcoxon signed-r
 **SelectionLogRow**: `question_id, text, dimension, pool_index, relevance, weight, max_similarity, score, selected, reason`. `reason` is `quota_fill`, `quota_full`, `mmr_select`, `lower_mmr`, or `not_reached`.
 
 **SelectionResult**: `selected, log, selector, lambda_, weight_set, enforce_budget`.
+
+**TreatmentQuestionSet**: `pair_id, arm, repeat_id, questions, dimensions, provenance, usage, status, error, latency_s, seed`. `provenance` stores cached-profile use, the gap matrix, the candidate pool, accepted and rejected questions with reasons, filter rejection rates, budget allocation, and the selection log.
 
 **RedundancyThresholds** (`configs/thresholds.yaml`): `status, global_tau, adaptive, shrinkage_k, source_hash, n_labels, n_double, kappa`. `adaptive` maps each competency dimension to a shrunk threshold. Values stay TBD until `scripts/fit_thresholds.py` writes them.
 
@@ -465,6 +471,17 @@ Step B caps were approved and applied on 2026-12-23.
 | `selection.priority_weight_sets` | four named sets | `uniform`, `quota`, `gap_first`, `must_first` |
 | `selection.composite.automatic` | relevance + coverage - redundancy - L1 | Shortlist score on `filter_model` metrics |
 | `selection.composite.judge` | relevance + redundancy + coverage | Winner score after GLM judging |
+
+### `configs/treatment_v1.yaml` and `configs/arms/*.yaml`
+
+| key | default | controls |
+|---|---|---|
+| `treatment_v1.status` | `incomplete` | Test runs stay blocked until the live pilot and tuned values exist |
+| `treatment_v1.pilot.arms` | `treatment_full`, `instructed_plus_filter` | Arms allowed in the Phase 2.8 development pilot |
+| `arms/*.yaml` `gap_method` | arm-specific | `selected`, `lexical`, `embedding`, `llm`, or `none` |
+| `arms/*.yaml` `pool_variant` | arm-specific | Pool prompt and quota mode |
+| `arms/*.yaml` `filter_mode` | `adaptive` or `fixed` | Redundancy threshold mode |
+| `arms/*.yaml` `selection` | arm-specific | `competency_weighted_mmr`, `mmr`, `greedy_budget`, or `first_n` |
 
 Pool `max_tokens` is `ceil((generation_common.max_tokens / n_questions) * questions_requested_in_this_call)`. Model, reasoning effort, and temperature are not overridden.
 
@@ -684,6 +701,8 @@ Phase 2.7 selectors, all behind `Selector`:
 - `mmr`: plain Maximal Marginal Relevance. *MMR* scores `lambda * relevance - (1 - lambda) * max_similarity_to_selected`, trading relevance against similarity to questions already chosen.
 - `competency_weighted_mmr`: the same MMR score, with relevance multiplied by the configured dimension, gap, and requirement-priority weights.
 
+Phase 2.8 arms are the ten rows in `docs/phase2_plan.md`, each stored as `configs/arms/<name>.yaml`.
+
 Phase 2.2 gap-method variants, all behind `GapComputer`:
 
 - `lexical`: TF-IDF cosine of each requirement against CV sentences.
@@ -823,7 +842,9 @@ Treatment and generation ablation arms will be defined when the treatment pipeli
 - 2026-12-26: Added the Phase 2.5 competency-budget layer (`src/qgen/diversity/budget.py`, `configs/treatment.yaml` `budget_shortfall`).
 - 2026-12-26: Added the Phase 2.6 redundancy filter, calibration scripts, and TBD `configs/thresholds.yaml`. Dry-run `20261226-100612-p2-pool-nogap-dry` estimated development `nogap` pools. Thresholds remain TBD.
 - 2026-12-26: Added Phase 2.7 selectors (`src/qgen/diversity/{mmr,select,tune}.py`, `scripts/tune_selection.py`). Winners remain TBD because cached development pools are absent.
+- 2026-12-26: Added the Phase 2.8 treatment pipeline, arm configs, dry-run `20261226-154417-p2-pilot-dry`, and incomplete `configs/treatment_v1.freeze.json`.
 - 2026-12-26: Restored frozen `configs/models.yaml` and moved the Phase 2 extraction cap to `configs/extraction.yaml` `llm_max_tokens`. Alternative: rewrite `BASELINE_FREEZE.json` after the Phase 2 `extraction.max_tokens=8192` edit, or leave CI failing. Reason: GitHub freeze verification failed because Phase 2 changed a hashed Phase 1 file. Generation, judge, and classifier pins were unchanged. RO impact: RO3.
 - 2026-12-26: Added `src/qgen/diversity/budget.py` and `configs/treatment.yaml` `budget_shortfall.order`. Quotas still come from `configs/competencies.yaml` via `treatment.yaml`. Alternative: keep final-set fill inside `generation/pool.py`, or relabel borrowed questions. Reason: Phase 2.5 needs an offline, ablation-friendly budget layer that never calls an LLM. Borrowed questions keep their original competency label so coverage metrics are not inflated. RO impact: RO2.
 - 2026-12-26: Redundancy thresholds are not yet derived from labels. The fitting rule is recorded before any calibration labels exist: global tau maximises F1 on labelled same-dimension pairs; each dimension tau is shrunk toward that global value with `w = n_d / (n_d + k)` and `k=10`; a candidate is rejected when its max similarity to an accepted question is strictly greater than tau for its own dimension (adaptive) or the global tau (fixed). Alternative: use `>=`, fit thresholds on unlabelled cosine quantiles, or export 300 human rows. Reason: labels do not exist yet, the 50-row human cap still applies, and inventing tau would be an unmeasured result. Calibration pools currently use the `nogap` variant because the gap method is unselected. RO impact: RO2, RO4-ii.
 - 2026-12-26: MMR relevance is the mean cosine of a question to the JD and CV embeddings. The score is `lambda * weight * relevance - (1 - lambda) * max_similarity_to_selected`. Ties break by higher score, higher relevance, earlier pool index, then question id. The registered automatic composite shortlists five cells; the judge composite then chooses the winner on 40 development pairs. Alternative: tune lambda on the test split, or pick the winner from automatic metrics alone. Reason: Phase 2.7 requires development-only tuning, a dry-run judge estimate before paid judging, and a pre-registered composite. Tuning currently expects `nogap` pools because the gap method is unselected. RO impact: RO2, RO4-iii.
+- 2026-12-26: The treatment pipeline follows profiles → gap matrix → pool → budget allocation → redundancy filter → selection, and stores provenance on every set. `instructed_plus_filter` classifies unlabelled instructed questions before the adaptive filter. Live generation refuses TBD gap method, thresholds, and selector winners. The Phase 2.8 freeze records hashes with status `incomplete` while those values remain TBD. Alternative: shrink to N before filtering, or freeze the spec as complete after the dry-run. Reason: filtering after a hard N-cut can drop the set below N, and a complete freeze would claim unmeasured winners. The dry-run sizes the `treatment_full` prompt with a lexical gap proxy and reports the LLM/hybrid gap cost as an upper bound. RO impact: RO1-RO4.

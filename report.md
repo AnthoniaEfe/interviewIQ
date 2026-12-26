@@ -222,6 +222,12 @@ A *selector* chooses the final N questions from a labelled candidate pool. *Rele
 
 Selector tuning uses only cached development pools. The registered grid is greedy budget fill, plain MMR at lambda in {0.5, 0.6, 0.7, 0.8, 0.9}, and competency-weighted MMR at those lambda values with four priority-weight sets. Automatic metrics for the shortlist use `embeddings.filter_model`. The automatic composite is `0.5 * (relevance_jd + relevance_cv) + coverage_fraction - redundancy_tau_0.8 - l1_budget_deviation / (2N)`. The top five cells are judged on a seeded 40-pair development subset. The judge composite is `mean_relevance / 5 + (5 - set_redundancy) / 5 + coverage_fraction`. Both composites were registered before any selection scores were computed. Cached development pools are not yet present, so lambda, weights, the chosen selector, shortlist scores, and judge costs remain TBD.
 
+### 4.20 Treatment pipeline and development pilot dry-run (Phase 2.8)
+
+The treatment pipeline loads cached CV and JD profiles, computes a gap matrix when the arm needs one, generates a candidate pool, allocates the competency budget, filters redundant questions, and selects the final set. Each output stores provenance: the pool, accepted and rejected questions with reasons, and scores. At start, the runner checks that split pair ids equal the Phase 1 manifest, that `configs/generation_common.yaml` matches the Phase 1 freeze hash, and that the classifier, judge, and metric hashes still match `experiments/BASELINE_FREEZE.json`.
+
+Dry-run `20261226-154417-p2-pilot-dry` estimated 10 development pairs for `treatment_full` and `instructed_plus_filter`. First-pass generation was 20 calls, 58,887 input tokens, and $0.0170687. Extraction used the cached profiles, so extraction calls and cost were 0. Because the gap method is unselected, the `treatment_full` prompt was sized with a lexical gap proxy, and the gap LLM upper bound for those 10 pairs was 10 calls, 16,597 input tokens, and $0.0426197. The combined first-pass upper bound is $0.0596884. Parse rate, pool sizes, shortfalls, regeneration rate, latency of live calls, p95 pool output tokens, and filter rejection rates remain TBD. Pool `max_tokens` stays at the current scaled cap of 1,118 until a live p95 is measured. `configs/treatment_v1.freeze.json` records the current hashes with status `incomplete`.
+
 ## 5. Implementation
 
 ### 5.1 Shared LLM wrapper (Phase 0.1)
@@ -292,6 +298,10 @@ The placeholders `{jd_text_llm}` and `{cv_text_llm}` are filled from the sidecar
 ### 5.15 Question selectors (Phase 2.7)
 
 `src/qgen/diversity/mmr.py` implements the MMR score and the priority-weight product. `src/qgen/diversity/select.py` implements `GreedyBudget`, `MMR`, and `CompetencyWeightedMMR` behind one `Selector` interface. Weights, the lambda grid, and the registered composites live in `configs/treatment.yaml`. `scripts/tune_selection.py` refuses the test split and refuses to run when cached development pools are missing. Judge scoring of the shortlist is dry-run by default and needs `--live --approved`. Winners are written to `configs/treatment.yaml` only after those judge scores exist. Unit tests cover a hand-built MMR similarity matrix, quota enforcement, deterministic tie-breaking, and a constructed example where weighted and plain MMR choose different first questions. The selected selector, lambda, and weight set remain TBD.
+
+### 5.16 Treatment pipeline (Phase 2.8)
+
+`src/qgen/pipeline/treatment.py` runs one arm for one pair. `scripts/run_treatment.py` accepts `--arm`, `--split`, `--limit`, `--repeat-id`, `--dry-run`, and `--run-name`. Dry-run is the default. Live generation needs `--live --approved` and still refuses TBD gap, threshold, and selector values. Arm configs live under `configs/arms/`. Unit tests check the Phase 1 contracts, the ten arm files, the incomplete freeze, and a one-pair dry-run. The live pilot was not started.
 
 ## 6. Results
 

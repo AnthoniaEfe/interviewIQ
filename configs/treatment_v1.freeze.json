@@ -1,0 +1,46 @@
+{
+  "name": "treatment-v1",
+  "status": "incomplete",
+  "frozen_on": "2026-12-26",
+  "git_hash": "1bf59996899935283d323fc7b4fd4e5bb1ea9d31",
+  "dirty": true,
+  "live_pilot_run": null,
+  "blockers": [
+    "configs/treatment_v1.yaml status is not frozen",
+    "gap.chosen_method is TBD",
+    "redundancy thresholds are TBD",
+    "selection.selector is TBD",
+    "selection.lambda is TBD",
+    "selection.weight_set is TBD",
+    "live Phase 2.8 pilot has not been approved or run"
+  ],
+  "sha256": {
+    "configs/treatment_v1.yaml": "1d25a88447afd5f8eafbcd4120ce8315f7c399312d431c72a2636f2f729df37c",
+    "configs/treatment.yaml": "042cae00c7849c3ca9f1e5bf4982272ea8230422a63ee1d97f74e39a4f8c7c59",
+    "configs/gap.yaml": "7283860170501051785f02dac28cfa4bc9f7c6b46d7c8e769bb3f279d5d54451",
+    "configs/thresholds.yaml": "e7549eecbe01628fdd45e615e9d0fd79e422413431e430b8ce02ad43462f71cf",
+    "configs/generation_common.yaml": "c11bb132b38dbd85e36fcbc812caf921a967a4be910a0aa3d1e80164fae56a44",
+    "configs/competencies.yaml": "2f914274028fb8deae92e1204cae0e464675bb3a81ef0615507b72892e0fc3a1",
+    "configs/metrics.yaml": "1b6dc8c9322eb93e13cffa1f6c4467ff6f04966c4b2e3ca3b5a1a4fc6f083470",
+    "prompts/treatment_pool_v1.md": "3a94702c7c61afa991c8bedb638119764cc9b81e9051ce8d316303cdcc6c2e5e",
+    "prompts/treatment_nogap_v1.md": "f7121a1e3004271ab6cbfffbd6556c7ccd8d0d5a28aa6664758cff87129269ae",
+    "prompts/baseline_instructed_v1.md": "6bf9c28cfae8bd97447853ce0e70b28657cef463733c01764b1ed13de7ea691a",
+    "prompts/gap_llm_v1.md": "7706d5b6b910687134f3e3ddb5b53e3a350bd87970ab6e62a15194c0eb937a67",
+    "prompts/classify_competency_v2.md": "e5270b77672cd21e1c3c900a79990e317d0ace2a3727001f3a68984403595f84",
+    "prompts/judge_relevance_v1.md": "11c6cdf9e218f9906647bb46c0bcb140077dc8856eb9773257f8a7d32f4f1ef7",
+    "configs/arms/abl_fixed_threshold.yaml": "ec735b4b6ec5fb7794ada8716473d839e9e74e37914770b68d7c4ce9c260600e",
+    "configs/arms/abl_gap_embedding.yaml": "6eeef8d3705de936d03a1a6355d47ce36bfdad166b9e0c47359ec361f5a04953",
+    "configs/arms/abl_gap_lexical.yaml": "fccb3d68096ca59b8e318abd65eaad2e4b1cb734c399ca73dc8537c368c67001",
+    "configs/arms/abl_gap_llm.yaml": "e270777f4b3231aad4ac3ff0a485325fc632a18972bb45e25dab5306e823ba57",
+    "configs/arms/abl_no_budget.yaml": "a5866019e3b3a809a0bf15f985d0d8ad449c88d77394d91f4b4c3eec72e3dd92",
+    "configs/arms/abl_no_gap_prompt.yaml": "7ce3c92305947f2ca7216f1ffb9210f19e238106c93ae2b1bc939bdd8d4896dc",
+    "configs/arms/abl_no_mmr.yaml": "0db9b25151829a568a60947edf4f7f64ebd952347b7fe50584f3b07488427581",
+    "configs/arms/abl_plain_mmr.yaml": "be0695533d651a3d2abd0c81f7883d574755466b90cf190342cabae1603a86ab",
+    "configs/arms/instructed_plus_filter.yaml": "10993a53bc7d35ffbb933cae4e8bdccb90955d44e102111f66c6e83bea3fe8ed",
+    "configs/arms/treatment_full.yaml": "36796b6956cb0baffb53c6167ab534f5375ca52a4d9f395774eead1acd4d93cb"
+  },
+  "notes": [
+    "This freeze does not create a git tag.",
+    "Incomplete means hashes are recorded, but the test run must not start."
+  ]
+}

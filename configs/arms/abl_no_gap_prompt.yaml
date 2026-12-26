@@ -1,0 +1,13 @@
+name: abl_no_gap_prompt
+gap_method: none
+gap_aware: false
+budget: true
+filter: true
+filter_mode: adaptive
+selection: competency_weighted_mmr
+weight_set: uniform
+enforce_budget: true
+pool_variant: nogap
+pool_id: nogap
+classify_unlabelled: false
+raw_documents: false
